@@ -1,4 +1,5 @@
 import argparse
+import ast
 import os
 import re
 import sys
@@ -16,6 +17,38 @@ from takler_test_suite.harness.runtime import (
     RunError,
 )
 from takler_test_suite.paths import ROOT
+
+
+def describe(case):
+    description = None
+    if case.entry is not None:
+        try:
+            source = ast.parse(case.entry.read_bytes(), filename=str(case.entry))
+        except (OSError, SyntaxError) as exc:
+            raise CatalogError(
+                f"{case.id}: cannot read case description: {exc}"
+            ) from exc
+        description = ast.get_docstring(source)
+
+    print(description or f"{case.id}: {case.title}\n\nNo case description available.")
+    if case.status == "executable":
+        command = "uv run"
+        if "takflow" in case.capabilities:
+            command += " --group workflow"
+        if "orvix_local" in case.capabilities:
+            command = f"SCENARIO_ORVIX_BIN=/absolute/path/to/orvix {command}"
+        print("\nRun from the suite root:")
+        for profile in case.profiles:
+            print(f"  {command} run.py run {case.id} --profile {profile}")
+        if "local" in case.profiles:
+            print("\nLocal setup: docs/source/baseline.md")
+    else:
+        print(f"\nStatus: {case.status}")
+
+    if case.entry is not None:
+        readme = case.entry.with_name("README.md")
+        if readme.is_file():
+            print(f"\nCase details: {readme.relative_to(ROOT)}")
 
 
 def execute(case, profile, runs_dir, transport="grpc", client="python"):
@@ -87,6 +120,8 @@ def main():
     commands.add_parser(
         "list", help="List catalog cases and their implementation status"
     )
+    description = commands.add_parser("describe", help="Show a case and how to run it")
+    description.add_argument("case_id")
     run = commands.add_parser("run", help="Run one executable case")
     run.add_argument("case_id")
     run.add_argument("--profile", choices=("local", "offline"), required=True)
@@ -117,6 +152,14 @@ def main():
             print(
                 f"{case.id}\t{case.status}\t{case.kind}\t{','.join(case.profiles)}\t{case.title}"
             )
+    elif args.command == "describe":
+        case = cases.get(args.case_id)
+        if case is None:
+            parser.error(f"unknown case ID: {args.case_id}")
+        try:
+            describe(case)
+        except CatalogError as exc:
+            parser.error(str(exc))
     else:
         case = cases.get(args.case_id)
         if case is None or case.status != "executable":

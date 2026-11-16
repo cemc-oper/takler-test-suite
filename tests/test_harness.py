@@ -20,6 +20,7 @@ from takler_test_suite.paths import ROOT
     [
         ("run.py", ["validate"], "Catalog valid:"),
         ("run.py", ["list"], "DEF-001"),
+        ("run.py", ["describe", "DEF-001"], "流程尚未开始"),
         ("reproduce.py", ["--help"], "--workers"),
         ("assets/cleanup_service_helpers.py", ["--help"], "--check"),
     ],
@@ -34,6 +35,92 @@ def test_checkout_entry_without_installation(tmp_path, script, args, expected):
         check=True,
     )
     assert expected in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("case_id", "expected"),
+    [
+        ("DEF-001", ["流程尚未开始", "uv run run.py run DEF-001 --profile offline"]),
+        (
+            "EXE-002",
+            [
+                "SCENARIO_ORVIX_BIN=/absolute/path/to/orvix "
+                "uv run run.py run EXE-002 --profile local",
+                "Case details: cases/execution/submission/exe_002_uncertain/README.md",
+            ],
+        ),
+        (
+            "EXE-003",
+            [
+                "SCENARIO_ORVIX_BIN=/absolute/path/to/orvix "
+                "uv run --group workflow run.py run EXE-003 --profile local"
+            ],
+        ),
+    ],
+)
+def test_describe_prints_case_and_run_command(
+    tmp_path, monkeypatch, capsys, case_id, expected
+):
+    def unexpected_execution(*args):
+        pytest.fail("describe tried to load or execute a case")
+
+    monkeypatch.setattr(runner, "load_entry", unexpected_execution)
+    monkeypatch.setattr(runner, "execute", unexpected_execution)
+    runs_dir = tmp_path / "runs"
+    monkeypatch.setattr(
+        sys, "argv", ["run.py", "--runs-dir", str(runs_dir), "describe", case_id]
+    )
+    assert runner.main() == 0
+    output = capsys.readouterr().out
+    assert output.startswith(case_id)
+    assert all(text in output for text in expected)
+    assert not runs_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            '"""Check task state."""\nraise AssertionError("case was imported")\n',
+            "Check task state.",
+        ),
+        (
+            'raise AssertionError("case was imported")\n',
+            "No case description available.",
+        ),
+    ],
+)
+def test_describe_reads_source_without_importing_it(
+    tmp_path, monkeypatch, capsys, source, expected
+):
+    case = load_catalog(ROOT / "catalog.toml")["DEF-001"]
+    entry = tmp_path / "case.py"
+    entry.write_text(source)
+    case = replace(case, entry=entry)
+    monkeypatch.setattr(runner, "load_catalog", lambda _: {case.id: case})
+    monkeypatch.setattr(sys, "argv", ["run.py", "describe", case.id])
+    assert runner.main() == 0
+    assert expected in capsys.readouterr().out
+
+
+def test_describe_planned_case_shows_status(monkeypatch, capsys):
+    case = load_catalog(ROOT / "catalog.toml")["DEF-001"]
+    planned = replace(case, status="planned", entry=None)
+    monkeypatch.setattr(runner, "load_catalog", lambda _: {planned.id: planned})
+    monkeypatch.setattr(sys, "argv", ["run.py", "describe", planned.id])
+    assert runner.main() == 0
+    output = capsys.readouterr().out
+    assert planned.title in output
+    assert "Status: planned" in output
+    assert "uv run" not in output
+
+
+def test_describe_unknown_case_is_a_usage_error(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["run.py", "describe", "DEF-999"])
+    with pytest.raises(SystemExit) as exc:
+        runner.main()
+    assert exc.value.code == 2
+    assert "unknown case ID: DEF-999" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

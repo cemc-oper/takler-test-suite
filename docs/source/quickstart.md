@@ -7,11 +7,12 @@
 ```bash
 python3 -B run.py validate
 python3 -B run.py list
+uv run run.py describe DEF-001
 uv run run.py run DEF-001 --profile offline
 uv run run.py run EXE-001 --profile local
 ```
 
-`validate` 检查目录条目和用例路径。`list` 输出用例编号、实现状态、形态、可用 profile 和名称。按功能查找用例时，可参考[用例目录](coverage.md)。
+`validate` 检查目录条目和用例路径。`list` 输出用例编号、实现状态、形态、可用 profile 和名称。`describe` 读取用例 docstring，显示验证目标、通过判据和运行命令。有同目录 README 时也会给出路径。查看说明无需启动服务。按功能查找用例时，可参考[用例目录](coverage.md)。
 
 | Profile | 行为 | 可选参数 |
 | --- | --- | --- |

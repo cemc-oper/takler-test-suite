@@ -16,6 +16,7 @@ git clone https://github.com/cemc-oper/takler-test-suite.git
 cd takler-test-suite
 python3 -B run.py validate
 python3 -B run.py list
+uv run run.py describe DEF-001
 uv run run.py run DEF-001 --profile offline
 uv run run.py run EXE-001 --profile local
 ```
