@@ -29,10 +29,10 @@ docs = [
 
 [tool.uv]
 package = false
-default-groups = []
+default-groups = ["scenarios"]
 
 [tool.uv.sources]
-takler = { git = "https://github.com/cemc-oper/takler.git", rev = "80ffe716223a035d7ba52cd3342238a40789cc19" }
+takler = { path = "../takler", editable = true }
 takflow = { git = "https://github.com/cemc-oper/takflow.git", rev = "1e108ecdfa9e7d2627a43f574585318b8f71cf46" }
 
 [tool.pytest.ini_options]
