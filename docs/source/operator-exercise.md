@@ -15,15 +15,14 @@ QRY-004 的自动用例检查 CLI。使用以下入口可以在同一类四状�
 
 ## 跨组件流程演练
 
-EXE-003 使用 takflow 导出流程定义，Takler 加载并调度流程，orvix `local` 后端提交真实 Shell 作业。使用套件的 uv 环境时执行 `uv sync --locked --group workflow` 安装 takflow。将 `SCENARIO_ORVIX_BIN` 设为名为 `orvix` 的绝对可执行路径。
+EXE-003 使用 takflow 导出流程定义，Takler 加载并调度流程，orvix `local` 后端提交真实 Shell 作业。`--group workflow` 会在套件环境中安装 takflow。将 `SCENARIO_ORVIX_BIN` 设为名为 `orvix` 的绝对可执行路径。
 
 ```bash
 export SCENARIO_ORVIX_BIN=/absolute/path/to/bin/orvix
-"$TAKLER_PYTHON" -B run.py --runs-dir "$HOME/.local/state/takler-test-suite/runs" \
-    run EXE-003 --profile local
+uv run --group workflow run.py run EXE-003 --profile local
 ```
 
-自动用例执行成功和预期失败两条流程。组合演练再加载 `/showcase`，用 `--keep-service` 保留服务以供观察。
+自动用例执行成功和预期失败两条流程。组合演练再加载 `/showcase`，用 `--keep-service` 保留服务以供观察。单独运行组合演练前，使用 `uv sync --locked --group workflow` 在套件环境中安装 takflow，或确认所选的 `TAKLER_PYTHON` 环境已安装 takflow。
 
 ```bash
 "$TAKLER_PYTHON" -B assets/workflow_exercise.py \

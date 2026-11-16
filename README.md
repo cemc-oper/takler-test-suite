@@ -5,24 +5,22 @@
 ## 环境要求
 
 - Python 3.11 或更新版本，以及 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+- 将 Takler 仓库检出为 `takler`，与 `takler-test-suite` 放在同一父目录下。套件通过 `../takler` 以可编辑方式安装本地源码。
 - 在线用例在隔离的 Linux 或 WSL 环境中运行，需要 `ss`。Go 客户端和跨组件用例的附加依赖见[环境准备](docs/source/baseline.md)。
 
 ## 快速开始
 
 ```bash
+git clone https://github.com/cemc-oper/takler.git
 git clone https://github.com/cemc-oper/takler-test-suite.git
 cd takler-test-suite
-uv sync --locked --group scenarios
 python3 -B run.py validate
 python3 -B run.py list
-runs_dir="$HOME/.local/state/takler-test-suite/runs"
-uv run --locked --group scenarios python -B run.py --runs-dir "$runs_dir" \
-    run DEF-001 --profile offline
-uv run --locked --group scenarios python -B run.py --runs-dir "$runs_dir" \
-    run EXE-001 --profile local
+uv run run.py run DEF-001 --profile offline
+uv run run.py run EXE-001 --profile local
 ```
 
-`local` 默认使用 Python CLI 和 gRPC。查看命令输出中的 `RUN_DIR`，打开该目录下的 `report.json` 获取结果与清理状态。如何按 `RUN_ID` 查询报告及批量运行用例，见[运行指南](docs/source/quickstart.md)。
+首次执行 `uv run` 时，uv 会创建套件自己的 `.venv` 并安装默认的 `scenarios` 依赖组。`local` 默认使用 Python CLI 和 gRPC。查看命令输出中的 `RUN_DIR`，打开该目录下的 `report.json` 获取结果与清理状态。如何按 `RUN_ID` 查询报告及批量运行用例，见[运行指南](docs/source/quickstart.md)。
 
 ## 文档
 

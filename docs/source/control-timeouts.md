@@ -22,13 +22,13 @@ runs_dir="$HOME/.local/state/takler-test-suite/runs/monitor"
 env -u SCENARIO_CHILD_TIMEOUT_SECONDS \
     -u SCENARIO_JOB_TIMEOUT_SECONDS \
     -u SCENARIO_CLIENT_TIMEOUT_SECONDS \
-    "$TAKLER_PYTHON" -Bu run.py --runs-dir "$runs_dir" \
+    uv run run.py --runs-dir "$runs_dir" \
     run CAP-004 --profile local
 
 SCENARIO_CHILD_TIMEOUT_SECONDS=30 \
 SCENARIO_JOB_TIMEOUT_SECONDS=30 \
 SCENARIO_CLIENT_TIMEOUT_SECONDS=30 \
-    "$TAKLER_PYTHON" -Bu run.py --runs-dir "$runs_dir" \
+    uv run run.py --runs-dir "$runs_dir" \
     run CAP-004 --profile local
 ```
 

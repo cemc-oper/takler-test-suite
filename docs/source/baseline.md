@@ -2,23 +2,32 @@
 
 ## 创建 uv 环境
 
-安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，使用 Python 3.11 或更新版本。在**套件仓库**根目录执行以下命令。uv 根据 `uv.lock` 建立 `.venv`，并安装套件配套的 Takler、HTTP 和 TUI 依赖。
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，使用 Python 3.11 或更新版本。将两个仓库放在同一父目录下，并将 Takler 仓库命名为 `takler`。
+
+```text
+repo/
+├── takler/
+└── takler-test-suite/
+```
+
+在套件仓库根目录执行 `uv run` 时，uv 会同步套件自己的 `.venv`，安装默认的 `scenarios` 依赖组，包括从 `../takler` 以可编辑方式安装的 Takler 及其 HTTP 和 TUI extra。普通 Python 源码修改会在下次运行用例时生效。
+
+如果需要提前同步环境，或使用文档中通过 `TAKLER_PYTHON` 直接调用解释器的示例，在套件仓库根目录执行以下命令。
 
 ```bash
-uv sync --locked --group scenarios
+uv sync --locked
 export TAKLER_PYTHON="$PWD/.venv/bin/python"
 ```
 
-- `--group scenarios` 用于运行常规用例和独立 TUI 演练。
 - `--group test` 会额外安装 pytest 和 Ruff。
 - `--group workflow` 会额外安装 EXE-003 所需的 takflow。批量清单包含 EXE-003 时也应选这一组。
 - `--only-group docs` 只安装文档构建依赖。可用 `--all-groups` 同步各组。
 
-`uv.lock` 通过 Git 提交锁定 Takler 和 takflow 的版本。`validate` 和 `list` 也可以直接用系统 Python 执行。
+`uv.lock` 记录 Takler 的本地路径，并通过 Git 提交锁定 takflow 的版本。`validate` 和 `list` 也可以直接用系统 Python 执行。
 
 ## 选择待测版本
 
-如需针对另一份 Takler 源码测试，在 **Takler 仓库**执行 `uv sync --locked --all-groups`，然后把 `TAKLER_PYTHON` 设为该仓库 `.venv/bin/python` 的绝对路径。也可用 `uv venv` 和 `uv pip install` 将待测 wheel 安装到独立环境，按需选择 `http` 和 `tui` extras。直接调用所选解释器运行套件脚本即可。[Takler 文档](https://takler.readthedocs.io/)
+如需针对另一份 Takler 源码测试，在 **Takler 仓库**执行 `uv sync --locked --all-groups`，然后把 `TAKLER_PYTHON` 设为该仓库 `.venv/bin/python` 的绝对路径。也可用 `uv venv` 和 `uv pip install` 将待测 wheel 安装到独立环境，按需选择 `http` 和 `tui` extras。直接调用所选解释器运行套件脚本即可。从其他目录运行时，将套件脚本路径和显式指定的输出根目录写成绝对路径。[Takler 文档](https://takler.readthedocs.io/)
 
 ## 在线用例的系统要求
 

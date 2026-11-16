@@ -1,12 +1,12 @@
 # 容量与多窗口监控
 
-容量用例使用真实 Takler 服务、Python 客户端、gRPC 和 Linux 本地 Shell。先按[环境准备](baseline.md)设置 `TAKLER_PYTHON`，在套件仓库根目录执行以下命令。
+容量用例使用真实 Takler 服务、Python 客户端、gRPC 和 Linux 本地 Shell。先按[环境准备](baseline.md)放置两个仓库，再在套件仓库根目录执行以下命令。
 
 ```bash
 runs_dir="$HOME/.local/state/takler-test-suite/runs/capacity"
-"$TAKLER_PYTHON" -Bu run.py --runs-dir "$runs_dir" run CAP-001 --profile local
-"$TAKLER_PYTHON" -Bu run.py --runs-dir "$runs_dir" run CAP-002 --profile local
-"$TAKLER_PYTHON" -Bu run.py --runs-dir "$runs_dir" run CAP-003 --profile local
+uv run run.py --runs-dir "$runs_dir" run CAP-001 --profile local
+uv run run.py --runs-dir "$runs_dir" run CAP-002 --profile local
+uv run run.py --runs-dir "$runs_dir" run CAP-003 --profile local
 ```
 
 ## CAP-001 至 CAP-003
@@ -27,7 +27,7 @@ CAP-004 需要 Takler 的 TUI extra 和提供 pidfd API 的 `/usr/bin/python3`�
 
 ```bash
 SCENARIO_MONITOR_CONFIG="$PWD/assets/monitoring.toml" \
-    "$TAKLER_PYTHON" -Bu run.py --runs-dir "$HOME/.local/state/takler-test-suite/runs/monitor" \
+    uv run run.py --runs-dir "$HOME/.local/state/takler-test-suite/runs/monitor" \
     run CAP-004 --profile local
 ```
 
