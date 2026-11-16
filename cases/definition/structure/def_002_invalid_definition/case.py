@@ -1,3 +1,10 @@
+"""DEF-002：离线非法定义检查。
+
+用版本、结构、表达式和资源引用等非法样本检查定义校验。
+每个样本须在解析或构建阶段被拒绝，返回预期错误码和文档路径，
+且诊断中不泄露样本里的敏感值。
+"""
+
 import json
 
 from takler.schema import DefinitionError, parse_definition

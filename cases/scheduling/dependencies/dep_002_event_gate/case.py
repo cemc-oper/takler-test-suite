@@ -1,3 +1,10 @@
+"""DEP-002：事件放行。
+
+通过上游 child 上报事件，检查下游是否只由指定的 ready 事件放行。
+事件未设置或只设置无关事件时，下游须保持 queued。设置 ready 后，
+下游须在上游仍 active 时启动，最终业务结果为 21。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 

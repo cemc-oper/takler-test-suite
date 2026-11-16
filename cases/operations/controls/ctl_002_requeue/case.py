@@ -1,3 +1,10 @@
+"""CTL-002：重排与旧实例隔离。
+
+在旧作业退出后重排任务，再用旧 attempt 的身份提交完成回报。
+重排须清除旧身份和占用，重新启动时分配新 attempt。旧回报须被拒绝，
+新 attempt 与并行任务的状态均不受影响，最终归还令牌。
+"""
+
 from takler_test_suite.harness.control import password
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.online import rejected

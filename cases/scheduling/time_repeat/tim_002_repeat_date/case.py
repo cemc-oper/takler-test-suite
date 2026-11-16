@@ -1,3 +1,10 @@
+"""TIM-002：当前循环与轮次身份。
+
+用真实作业验证 RepeatDate 的三轮日期和执行身份。
+三个日期值须按预期顺序出现，每轮拥有不同的 attempt，try_no 均为 1，
+且第三轮结束后不出现额外执行。
+"""
+
 from pathlib import Path
 
 from takler.core import RepeatDate

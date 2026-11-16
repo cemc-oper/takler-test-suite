@@ -1,3 +1,10 @@
+"""EXE-001：单任务真实执行。
+
+部署并开始一个真实的本地 Shell 任务，通过公开快照和作业产物核对执行。
+流程与任务须进入 complete，只有一次 attempt、一份业务标记和两次成功的 child 回报。
+作业进程须退出，最终 checkpoint 须保存相同的 attempt 和完成状态。
+"""
+
 import json
 import stat
 import subprocess

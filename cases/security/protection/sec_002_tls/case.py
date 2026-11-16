@@ -1,3 +1,10 @@
+"""SEC-002：TLS 与证书验证。
+
+验证客户端对服务 TLS 信任链和证书名称的检查。
+信任链和名称均正确时须能连接，不受信任的 CA、错误名称和明文连接均须失败。
+失败探测不得泄露凭据，随后有效连接仍须可用。
+"""
+
 from takler_test_suite.harness.runtime import require
 from takler_test_suite.harness.security import (
     assert_no_secrets,

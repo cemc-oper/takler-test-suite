@@ -1,3 +1,10 @@
+"""SEC-001：操作凭据与授权。
+
+检查开启授权后公开 ping 和受保护查询、控制命令的访问契约。
+ping 须可匿名使用，有效 operator 凭据须能查询和暂停节点。
+拒绝的请求不得改变流程树。
+"""
+
 from takler.core import Flow
 
 from takler_test_suite.harness.online import snapshot, write_definition

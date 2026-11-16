@@ -1,3 +1,10 @@
+"""CTL-003：force 与批量控制。
+
+检查混合目标的批量 force 如何返回逐项结果并改变任务状态。
+对已运行任务设 active 须保持原状态；有效的 complete 须生效并释放应归还的令牌，
+不能为手动完成的任务生成 attempt，拒绝的目标和无关在途任务须保持原状。
+"""
+
 from takler_test_suite.harness.control import batch
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require

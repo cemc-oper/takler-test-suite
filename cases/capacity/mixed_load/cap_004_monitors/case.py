@@ -1,4 +1,9 @@
-"""Independent authenticated readers on a live workflow with periodic saves."""
+"""CAP-004：独立监控窗口、任务上报与周期保存。
+
+用独立凭据启动真实 TUI 和无界面读者，在作业上报和周期保存期间读取流程。
+各窗口首开须得到完整节点，刷新和重连须读到对应标记，越权请求须被拒绝。
+启用的专项检查也须通过，结束时须清理凭据、辅助进程并释放端口。
+"""
 
 import getpass
 import hashlib

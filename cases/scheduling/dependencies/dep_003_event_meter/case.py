@@ -1,3 +1,10 @@
+"""DEP-003：进度阈值与组合条件。
+
+分别以事件先到和 meter 先到的顺序验证组合触发。
+仅设置 ready 或仅把 meter 提到 50 时，下游须保持 queued。
+ready 已设置且 meter 从 49 到达阈值 50，或阈值满足后补齐 ready，均须放行下游。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 

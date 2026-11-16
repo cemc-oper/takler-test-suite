@@ -1,3 +1,10 @@
+"""DPL-003：流程更新与替换保护。
+
+在空闲和有真实 Shell attempt 的阶段替换同一流程。
+空闲替换须产生新定义代次，正在执行时须拒绝替换并保留原 attempt。
+再次替换后，旧 child 的回报须被拒绝，新 attempt 完成后须释放资源令牌。
+"""
+
 import re
 from pathlib import Path
 

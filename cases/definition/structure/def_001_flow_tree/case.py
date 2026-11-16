@@ -1,3 +1,10 @@
+"""DEF-001：离线流程树构建。
+
+通过公开 API 创建两个流程，包含嵌套容器、Shell 任务、事件和资源限制。
+节点路径、类型、父子关系和资源引用须与定义一致。构建后节点仍为 unknown，
+流程尚未开始，Shell 任务没有执行 attempt。
+"""
+
 from takler.core import Bunch, Flow, NodeContainer, NodeStatus, Task
 from takler.tasks.shell import ShellScriptTask
 

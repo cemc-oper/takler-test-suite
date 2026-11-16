@@ -1,3 +1,10 @@
+"""PAR-002：模板、include 与脚本准备。
+
+离线预览带 include 的 Shell 作业模板，并检查有空格路径的命令引用。
+渲染内容、include 优先级和路径引用须符合预期，非法模板须给出诊断。
+预览只生成渲染脚本，不执行脚本或分配 attempt。
+"""
+
 import os
 import shlex
 

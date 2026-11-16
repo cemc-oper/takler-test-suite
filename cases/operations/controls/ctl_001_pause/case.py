@@ -1,3 +1,10 @@
+"""CTL-001：节点与服务暂停。
+
+分别对任务和服务执行暂停与恢复，观察受控作业和下游调度。
+节点暂停只阻塞对应任务。服务暂停期间须接收在途作业的完成回报，
+并阻止新调度和手动 run，直到 server-resume 才放行下游。
+"""
+
 import json
 
 from takler_test_suite.harness.control import batch

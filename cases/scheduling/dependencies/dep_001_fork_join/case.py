@@ -1,3 +1,10 @@
+"""DEP-001：顺序依赖与汇合。
+
+用真实 Shell 作业检查准备、并行分支和汇合之间的依赖。
+两支作业须在准备作业退出后启动并有重叠，汇合作业须在两支退出后启动，
+最终业务结果须为 18。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 

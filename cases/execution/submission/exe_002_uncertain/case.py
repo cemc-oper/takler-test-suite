@@ -1,3 +1,10 @@
+"""EXE-002：失败与提交结果未知。
+
+比较确定未启动的提交失败和 orvix 已启动作业但提交结果未知的情况。
+前者须进入 aborted 并归还令牌；后者须保持 submitted、占用令牌且不重复提交。
+同一 attempt 的 child init 到达后须解除不确定状态，作业依次完成并归还令牌。
+"""
+
 import hashlib
 import json
 import os

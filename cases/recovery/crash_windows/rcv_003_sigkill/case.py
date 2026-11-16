@@ -1,3 +1,10 @@
+"""RCV-003：SIGKILL 丢失窗口与外部进程。
+
+在一次周期保存后推进两个作业，再用 SIGKILL 停止服务。
+重启须恢复保存时的状态并保持 recovery 暂停；保存后完成和提交的状态须丢失。
+外部进程须独立核对并清理，服务不得自动补提交。
+"""
+
 import time
 
 from takler_test_suite.harness.jobs import Jobs

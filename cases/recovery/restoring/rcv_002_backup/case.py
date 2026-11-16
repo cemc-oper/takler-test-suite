@@ -1,3 +1,10 @@
+"""RCV-002：主备损坏与启动拒绝。
+
+建立两代 checkpoint，依次验证主文件损坏及主备均损坏的启动行为。
+主文件损坏时须回到上一代并保持 recovery 暂停，保留已有完成任务的身份。
+主备均损坏时须拒绝启动，且不改写损坏文件。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.recovery import (
     checkpoint,

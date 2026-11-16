@@ -1,3 +1,10 @@
+"""TIM-001：当前时间条件。
+
+用真实墙钟验证目标分钟、节点暂停和前置依赖如何共同控制放行。
+时间条件只在目标时间到达后生效；目标任务须等暂停解除、上游完成后才启动。
+实际启动时间须不早于目标分钟。
+"""
+
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 

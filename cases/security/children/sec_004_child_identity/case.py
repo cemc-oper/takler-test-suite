@@ -1,3 +1,10 @@
+"""SEC-004：child 身份与实例凭据。
+
+让两个任务同时运行，再重排其中一个，检查 child 凭据与 attempt 的绑定。
+旧身份和其他任务的凭据须被拒绝，且不改变当前或并行任务的状态。
+当前身份须能上报事件和 meter，并正常完成。
+"""
+
 from takler_test_suite.harness.control import password
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require

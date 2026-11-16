@@ -1,3 +1,10 @@
+"""EXE-003：takflow、Takler 与 orvix 业务链路。
+
+把 takflow 导出的定义交给 Takler，由 orvix local 执行分支和汇合作业。
+成功路径须实际并行执行分支，在两支完成后汇合并生成预期字节。
+失败路径须记录分支退出码 7，汇合任务保持 queued 且不生成结果文件。
+"""
+
 import hashlib
 import json
 import os

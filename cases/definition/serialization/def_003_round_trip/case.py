@@ -1,3 +1,10 @@
+"""DEF-003：定义导出与离线重建。
+
+导出带重复规则、触发条件和作业属性的流程定义，再从 JSON 重建。
+重新导出的定义须与原导出相等。重建后的事件、meter 和资源占用须回到初始值，
+原流程中为测试设置的运行时值须保持不变。
+"""
+
 from takler.core import Flow, NodeStatus, Parameter, RepeatDate
 from takler.schema import parse_definition
 from takler.serialization import build_definition, export_definition

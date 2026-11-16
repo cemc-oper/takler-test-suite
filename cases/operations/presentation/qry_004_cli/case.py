@@ -1,3 +1,10 @@
+"""QRY-004：CLI 展示与独立 TUI 观察。
+
+对含四类任务状态的真实流程执行 CLI show。
+CLI 输出须包含 queued、active、aborted 和 complete 及对应任务名。
+TUI 观察走独立的人工演练入口。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.presentation import start_showcase, finish_showcase
 from takler_test_suite.harness.runtime import require

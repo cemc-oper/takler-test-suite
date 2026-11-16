@@ -1,3 +1,10 @@
+"""RCV-001：正常停机与同地址恢复。
+
+保留一个已完成作业和一个在途作业，正常停机后在同地址恢复。
+恢复后服务须保持 recovery 暂停，并接受原在途作业的回报。
+已完成作业须保持原状态，排队作业只能在显式恢复后启动。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.recovery import (
     checkpoint,

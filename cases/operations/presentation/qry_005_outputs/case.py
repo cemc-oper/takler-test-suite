@@ -1,3 +1,10 @@
+"""QRY-005：实例输出定位与本地查看。
+
+执行并重排任务，检查公开查询给出的 attempt 专属输出路径。
+新旧输出引用须指向各自的本地文件，内容须与对应 attempt 匹配。
+输出文件缺失或查询范围无效时须报告错误。
+"""
+
 from pathlib import Path
 
 from takler_test_suite.harness.jobs import Jobs

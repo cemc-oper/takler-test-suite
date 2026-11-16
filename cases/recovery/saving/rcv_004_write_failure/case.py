@@ -1,3 +1,10 @@
+"""RCV-004：周期写失败与组合暂停。
+
+对 checkpoint 目录注入写权限故障，验证周期保存恢复与手动暂停的关系。
+写入失败须保留有效主备并阻塞新调度，在途回报仍能处理。
+修复后成功保存须解除 checkpoint_failure；同时设置的手动暂停须等待显式恢复。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.recovery import (
     await_status,

@@ -1,3 +1,10 @@
+"""PAR-001：参数继承与覆盖。
+
+在流程、容器和任务层设置参数，通过公开 API 检查继承、覆盖和变量引用。
+任务须读到最近一层的定义并保留各值的类型。局部覆盖应使引用重新求值，
+同时保持兄弟节点和父级的参数解析结果。
+"""
+
 from takler.core import Bunch, Parameter
 
 from takler_test_suite.harness.runtime import require

@@ -1,3 +1,10 @@
+"""RES-002：跨流程资源竞争。
+
+让两个流程共享容量为 2 的资源限制，并检查成功、失败和重排后的令牌释放。
+各阶段占用须与对应的 attempt 一致。旧重排作业须先退出，新 attempt 才能启动，
+另一流程的在途 attempt 须保持原身份，最终占用为零。
+"""
+
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 

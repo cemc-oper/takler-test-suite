@@ -1,3 +1,10 @@
+"""DPL-001：流程加载与部署核对。
+
+通过 CLI 加载流程定义，再通过公开快照读取部署结果。
+节点路径、类型、父子关系和定义属性须与原定义一致。加载后的流程未开始，
+任务仍为 unknown、没有 attempt，且重试计数为零。
+"""
+
 from takler.core import Flow
 
 from takler_test_suite.harness.online import snapshot, write_definition

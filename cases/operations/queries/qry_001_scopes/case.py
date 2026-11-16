@@ -1,3 +1,10 @@
+"""QRY-001：范围摘要与实时详情。
+
+通过分页摘要、范围和深度筛选以及实时详情检查查询行为。
+摘要须覆盖预期节点并保留原采样时的状态，详情须返回独立的实时采样。
+公开控制发生后，新查询须反映变化；只读详情本身不得改变树。
+"""
+
 from takler.core import Flow
 
 from takler_test_suite.harness.online import snapshot, write_definition
