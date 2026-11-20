@@ -22,7 +22,7 @@ Takler Test Suite 通过公开 API 和客户端验证 `Takler <https://github.co
 * **批量执行交付场景**：:doc:`batch` 介绍 selection、并发、中断和 ``summary.json``。
 * **观察真实 CLI/TUI**：:doc:`operator-exercise` 提供独立人工演练入口。
 * **执行容量与监控测试**：:doc:`capacity` 说明负载、资源要求、专项测量和容量证据。
-* **添加场景或修改运行设施**：:doc:`contributing` 介绍目录约定、设施测试和文档构建。
+* **添加场景或修改运行设施**：:doc:`contributing` 介绍目录约定、检查清单和持续校验；:doc:`architecture` 说明 harness 模块边界、资源所有权和清理生命周期。
 
 .. note::
 
@@ -37,4 +37,5 @@ Takler Test Suite 通过公开 API 和客户端验证 `Takler <https://github.co
 
    guide
    scenarios
+   architecture
    contributing

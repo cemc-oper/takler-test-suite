@@ -36,6 +36,8 @@ uv run run.py run EXE-001 --profile local
 - [容量与多窗口监控](docs/source/capacity.md)
 - [排错与清理](docs/source/troubleshooting.md)
 - [本地构建文档](docs/source/contributing.md#构建文档)
+- [运行设施架构](docs/source/architecture.md)
+- [贡献检查清单与持续校验](docs/source/contributing.md#提交前检查清单)
 
 ## 参与贡献
 

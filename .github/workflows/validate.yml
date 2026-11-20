@@ -1,0 +1,65 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  facility:
+    name: Facility tests and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out test suite
+        uses: actions/checkout@v4
+        with:
+          path: takler-test-suite
+      - name: Check out Takler dependency
+        uses: actions/checkout@v4
+        with:
+          repository: cemc-oper/takler
+          path: takler
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install test dependencies
+        working-directory: takler-test-suite
+        run: uv sync --locked --group test
+      - name: Validate catalog
+        working-directory: takler-test-suite
+        run: python3 -B run.py validate
+      - name: Run facility tests
+        working-directory: takler-test-suite
+        run: uv run --locked --group test python -B -m pytest -q tests
+      - name: Check lint
+        working-directory: takler-test-suite
+        run: uv run --locked --group test ruff check .
+      - name: Check formatting
+        working-directory: takler-test-suite
+        run: uv run --locked --group test ruff format --check .
+
+  documentation:
+    name: Documentation and local links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out test suite
+        uses: actions/checkout@v4
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install documentation dependencies
+        run: uv sync --locked --only-group docs
+      - name: Build documentation without cached output
+        run: uv run --locked --only-group docs sphinx-build -M html docs/source docs/build -E -a -W
+      - name: Check local HTML files and fragments
+        run: python3 -B docs/check_links.py docs/build/html
