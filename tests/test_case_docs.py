@@ -3,6 +3,7 @@ import re
 import pytest
 
 from takler_test_suite.case_docs import (
+    AREA_LABELS,
     CaseDocumentationError,
     generate_case_docs,
     load_case_documentation,
@@ -65,6 +66,29 @@ def test_generated_case_sources_are_complete_and_deterministic(tmp_path):
         assert "run.py run " in text, page.name
     index = (tmp_path / "first" / "coverage-body.md").read_text()
     assert index.count("](_generated/cases/") == 41
+
+
+def test_generated_category_indexes_group_every_case_once(tmp_path):
+    generate_case_docs(ROOT, tmp_path)
+    cases, documented = load_case_documentation(ROOT)
+    category_pages = {
+        path.stem: path for path in (tmp_path / "categories").glob("*.md")
+    }
+    assert set(category_pages) == set(AREA_LABELS)
+    linked_cases = []
+    for area in AREA_LABELS:
+        selected = [case for case in cases.values() if case.area == area]
+        text = category_pages[area].read_text()
+        assert text.startswith(f"# {AREA_LABELS[area]}\n")
+        assert text.count("](../cases/") == len(selected)
+        toctree = text.split("```{toctree}\n", 1)[1]
+        entries = [
+            line for line in toctree.splitlines() if line.startswith("../cases/")
+        ]
+        assert entries == [f"../cases/{case.id.lower()}" for case in selected]
+        linked_cases.extend(entries)
+    assert len(linked_cases) == len(documented) == 41
+    assert len(set(linked_cases)) == 41
 
 
 @pytest.mark.parametrize(

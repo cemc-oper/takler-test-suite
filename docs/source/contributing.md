@@ -13,7 +13,7 @@
 3. 在 `case.py` 的模块 docstring 中以用例编号开头，简要说明验证的公开行为和通过判据，例如关键状态、错误类别或业务输出。每个 executable 用例都必须在同目录提供 `README.md`，说明特殊前置条件、关键证据，以及排查和未覆盖范围；`L3/L4` 还必须包含场景步骤。通用运行命令由文档生成器产生，不要在 README 重复维护。
 4. 离线用例定义 `run(evidence)`，使用 Takler 的公开构建 API。在线用例定义 `run(evidence, service)`，使用共享的 `LocalService` 和公开客户端。需要在服务启动前生成配置或检查依赖时，可定义 `prepare(evidence, service)`。
 5. 记录用于判定结果的公开状态、业务输出和清理结果。使用 `evidence.record_checks()` 保存关键判据。场景专用脚本与模板可以放在用例目录中，跨用例共享的资产放在 `assets/`。
-6. 执行目录校验、用例文档契约测试和新增用例。用例目录及参考页在 Sphinx 构建时自动生成，不再手工编辑用例表格。共享运行设施的行为变更应在 `tests/` 添加回归测试，提交前按[检查清单](#提交前检查清单)验证。
+6. 执行目录校验、用例文档契约测试和新增用例。用例总览、分类索引及参考页在 Sphinx 构建时自动生成，不再手工编辑用例表格。共享运行设施的行为变更应在 `tests/` 添加回归测试，提交前按[检查清单](#提交前检查清单)验证。
 
 跨用例的运行设施位于 `src/takler_test_suite/harness/`，其中 `monitoring/` 提供 CAP-004 的监控负载、读者窗口和专项检查。用例通过 `takler_test_suite.harness` 导入设施，例如 `from takler_test_suite.harness.runtime import require`。入口脚本可直接从检出目录运行。模块边界和单次运行生命周期见[运行设施架构](architecture.md)。
 

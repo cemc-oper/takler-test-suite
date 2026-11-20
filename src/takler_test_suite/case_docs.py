@@ -184,6 +184,24 @@ def _summary(docstring):
     return ""
 
 
+def _render_table(selected, documented, link_prefix):
+    lines = [
+        "| 用例 | 验证内容 | 难度 | Profile |",
+        "| --- | --- | --- | --- |",
+    ]
+    for case in selected:
+        if case.id in documented:
+            name = f"[{case.id}]({link_prefix}{case.id.lower()}.md)"
+            summary = _summary(documented[case.id]["docstring"])
+        else:
+            name = case.id
+            summary = f"{case.title}（状态：`{case.status}`）"
+        lines.append(
+            f"| {name} | {summary} | `{case.difficulty}` | `{case.profiles[0]}` |"
+        )
+    return lines
+
+
 def _render_index(cases, documented):
     executable = sum(case.status == "executable" for case in cases.values())
     lines = [
@@ -195,25 +213,34 @@ def _render_index(cases, documented):
         selected = [case for case in cases.values() if case.area == area]
         if not selected:
             continue
+        lines.extend([f"## {label}", ""])
+        lines.extend(_render_table(selected, documented, "_generated/cases/"))
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _render_category(area, label, cases, documented):
+    selected = [case for case in cases.values() if case.area == area]
+    executable = [case for case in selected if case.id in documented]
+    lines = [
+        f"# {label}",
+        "",
+        f"本分类登记 {len(selected)} 个用例，其中 {len(executable)} 个可执行用例具有独立参考页。",
+        "",
+    ]
+    lines.extend(_render_table(selected, documented, "../cases/"))
+    if executable:
         lines.extend(
             [
-                f"## {label}",
                 "",
-                "| 用例 | 验证内容 | 难度 | Profile |",
-                "| --- | --- | --- | --- |",
+                "```{toctree}",
+                ":maxdepth: 1",
+                ":hidden:",
+                "",
             ]
         )
-        for case in selected:
-            if case.id in documented:
-                name = f"[{case.id}](_generated/cases/{case.id.lower()}.md)"
-                summary = _summary(documented[case.id]["docstring"])
-            else:
-                name = case.id
-                summary = f"{case.title}（状态：`{case.status}`）"
-            lines.append(
-                f"| {name} | {summary} | `{case.difficulty}` | `{case.profiles[0]}` |"
-            )
-        lines.append("")
+        lines.extend(f"../cases/{case.id.lower()}" for case in executable)
+        lines.extend(["```", ""])
     return "\n".join(lines)
 
 
@@ -240,4 +267,24 @@ def generate_case_docs(root=ROOT, output=None):
     for case_id, item in documented.items():
         _write_if_changed(case_output / f"{case_id.lower()}.md", _render_case(item))
     _write_if_changed(output / "coverage-body.md", _render_index(cases, documented))
+
+    category_output = output / "categories"
+    category_output.mkdir(parents=True, exist_ok=True)
+    populated_areas = [
+        (area, label)
+        for area, label in AREA_LABELS.items()
+        if any(case.area == area for case in cases.values())
+    ]
+    expected_categories = {f"{area}.md" for area, _ in populated_areas}
+    for path in category_output.glob("*.md"):
+        if (
+            re.fullmatch(r"[a-z]+\.md", path.name)
+            and path.name not in expected_categories
+        ):
+            path.unlink()
+    for area, label in populated_areas:
+        _write_if_changed(
+            category_output / f"{area}.md",
+            _render_category(area, label, cases, documented),
+        )
     return len(documented)

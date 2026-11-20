@@ -6,11 +6,3 @@
 
 ```{include} _generated/coverage-body.md
 ```
-
-```{toctree}
-:maxdepth: 1
-:hidden:
-:glob:
-
-_generated/cases/*
-```

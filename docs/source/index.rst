@@ -35,7 +35,7 @@ Takler Test Suite 通过公开 API 和客户端验证 `Takler <https://github.co
 .. toctree::
    :maxdepth: 2
 
+   start
    guide
-   scenarios
-   architecture
-   contributing
+   development
+   reference

@@ -1,14 +1,11 @@
-使用指南
-========
+指南
+====
 
 .. toctree::
    :maxdepth: 1
 
-   baseline
-   quickstart
-   cli
-   configuration
    batch
-   reports
-   troubleshooting
    control-timeouts
+   operator-exercise
+   capacity
+   troubleshooting
