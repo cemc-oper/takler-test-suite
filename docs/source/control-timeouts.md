@@ -1,6 +1,6 @@
 # 控制超时
 
-共享文件系统上的客户端启动和控制文件确认可能需要更长时间。以下变量在创建 `LocalService` 时读取。
+共享文件系统上的客户端启动和控制文件确认可能需要更长时间。以下变量在创建 `LocalService` 时读取；它们与其他套件输入一起汇总在[环境与配置参考](configuration.md)。
 
 | 环境变量 | 默认秒数 | 作用范围 |
 | --- | ---: | --- |
@@ -32,4 +32,4 @@ SCENARIO_CLIENT_TIMEOUT_SECONDS=30 \
     run CAP-004 --profile local
 ```
 
-开始前按[容量与多窗口监控](capacity.md#cap-004-独立监控窗口)准备环境。运行后检查 `report.json` 中的有效值、判据和清理状态。
+开始前按[容量与多窗口监控](capacity.md#cap-004-独立监控窗口)准备环境。运行后按[运行报告与证据](reports.md)检查 `report.json` 中的有效值、判据和清理状态；失败时沿[标准排查路径](troubleshooting.md#从运行报告定位问题)定位是控制等待、场景判据还是清理问题。

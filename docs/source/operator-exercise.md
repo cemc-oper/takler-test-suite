@@ -1,6 +1,6 @@
 # CLI/TUI 操作演练
 
-人工演练用于查看真实终端中的节点状态、详情和断线恢复。先按[环境准备](baseline.md)安装 TUI extra 并设置 `TAKLER_PYTHON`。以下命令在套件仓库根目录执行。
+人工演练用于查看真实终端中的节点状态、详情和断线恢复，不属于自动 selection 的通过项。先按[环境准备](baseline.md)安装 TUI extra 并设置 `TAKLER_PYTHON`；外部路径变量见[环境与配置参考](configuration.md)。以下命令在套件仓库根目录执行。
 
 ## 独立 TUI 演练
 
@@ -66,4 +66,4 @@ printf 'resume-listener\n' > "$control"
 printf 'finish\n' > "$control"
 ```
 
-跨组件演练另支持 `stop`，会中断并以 `130` 退出。完成后核对 `report.json` 的清理字段、`process-intervals.json` 中的进程退出记录及监听端口。组合演练的 `exercise-ready.json` 将人工 TUI 检查记录为 `pending_observation`。另行保存本次运行编号、TUI 版本、观察项和实际结果。需要截图时，在 TUI 按 Ctrl+P 选择 Screenshot。
+跨组件演练另支持 `stop`，会中断并以 `130` 退出。完成后核对 `report.json` 的清理字段、`process-intervals.json` 中的进程退出记录及监听端口。组合演练的 `exercise-ready.json` 将人工 TUI 检查记录为 `pending_observation`。另行保存本次运行编号、TUI 版本、观察项和实际结果。通用报告和证据说明见[运行报告与证据](reports.md)，异常时按[排错与清理](troubleshooting.md)处理。需要截图时，在 TUI 按 Ctrl+P 选择 Screenshot。

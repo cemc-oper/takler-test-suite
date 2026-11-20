@@ -16,9 +16,10 @@ Takler Test Suite 通过公开 API 和客户端验证 `Takler <https://github.co
 ----------
 
 * **查找或了解用例**：:doc:`coverage` 按功能列出用例；``run.py describe`` 显示单个用例的目标、判据和运行命令。
-* **选择命令和参数**：:doc:`cli` 说明目录校验、单用例运行、报告查询、profile 和退出码。
+* **选择命令和参数**：:doc:`cli` 说明目录校验、单用例运行、报告查询、profile、客户端/传输组合和退出码。
+* **配置外部组件和超时**：:doc:`configuration` 汇总环境变量、路径要求以及容量配置入口。
 * **运行失败或需要清理**：先查看 :doc:`reports`，再按 :doc:`troubleshooting` 定位环境、服务、客户端和证据问题。
-* **批量执行交付场景**：:doc:`quickstart` 的“批量运行”一节介绍 selection、并发和 ``summary.json``。
+* **批量执行交付场景**：:doc:`batch` 介绍 selection、并发、中断和 ``summary.json``。
 * **观察真实 CLI/TUI**：:doc:`operator-exercise` 提供独立人工演练入口。
 * **执行容量与监控测试**：:doc:`capacity` 说明负载、资源要求、专项测量和容量证据。
 * **添加场景或修改运行设施**：:doc:`contributing` 介绍目录约定、设施测试和文档构建。

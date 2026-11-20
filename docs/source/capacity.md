@@ -1,6 +1,6 @@
 # 容量与多窗口监控
 
-容量用例使用真实 Takler 服务、Python 客户端、gRPC 和 Linux 本地 Shell。先按[环境准备](baseline.md)放置两个仓库，再在套件仓库根目录执行以下命令。
+容量用例使用真实 Takler 服务、Python 客户端、gRPC 和 Linux 本地 Shell。先按[环境准备](baseline.md)放置两个仓库，再在套件仓库根目录执行以下命令。容量用例不在[默认批量清单](batch.md#默认交付清单)中，应单独运行并控制同机负载。
 
 ```bash
 runs_dir="$HOME/.local/state/takler-test-suite/runs/capacity"
@@ -17,13 +17,13 @@ uv run run.py --runs-dir "$runs_dir" run CAP-003 --profile local
 | CAP-002 | 1,000 个背景任务，4 个本地 Shell 作业并发，两位独立读者持续查询摘要和完整视图。默认负载为 120 秒 |
 | CAP-003 | 连续混合负载至少 7,200 秒，包含慢读者取消。负载结束后观察 135 秒，检查内存、文件描述符、线程和资源回收 |
 
-默认参数见 [`assets/capacity.toml`](../../assets/capacity.toml)。用 `SCENARIO_CAPACITY_CONFIG` 指向另一份完整 TOML，可调整负载或运行时间。运行器保存所用配置和 SHA256。修改负载后按实际配置解读结果。
+默认参数见 [`assets/capacity.toml`](../../assets/capacity.toml)。用 `SCENARIO_CAPACITY_CONFIG` 指向另一份完整 TOML，可调整负载或运行时间；变量口径见[环境与配置参考](configuration.md#容量与监控配置)。运行器保存所用配置和 SHA256。修改负载后按实际配置解读结果。
 
 默认 checkpoint 每 20 秒保存，资源每秒采样一次。单次查询 RPC 上限为 60 秒，完整读取的总上限为 300 秒。自有进程 RSS 或证据超过 8 GiB、可用内存低于 2 GiB，或自有进程超过 128 个时，运行器报告失败并收尾。精确阈值以本轮配置为准。
 
 ## CAP-004 独立监控窗口
 
-CAP-004 需要 Takler 的 TUI extra 和提供 pidfd API 的 `/usr/bin/python3`。默认使用 34 节点小树、1 个真实 Shell 作业、1 个真实 Textual TUI 和 3 个无界面读者。每个窗口有独立连接和凭据。用例检查首开、同步与错峰刷新、详情、预期的越权拒绝以及从旧水位重连，并在周期保存后验证恢复。
+CAP-004 需要 Takler 的 TUI extra 和提供 pidfd API 的 `/usr/bin/python3`。默认使用 34 节点小树、1 个真实 Shell 作业、1 个真实 Textual TUI 和 3 个无界面读者。每个窗口有独立连接和凭据。用例检查首开、同步与错峰刷新、详情、预期的越权拒绝以及从旧水位重连，并在周期保存后验证恢复。需要在真实终端手动操作和观察 TUI 时，使用独立的[CLI/TUI 操作演练](operator-exercise.md)，不要把人工观察当作 CAP-004 的自动判据。
 
 ```bash
 SCENARIO_MONITOR_CONFIG="$PWD/assets/monitoring.toml" \
@@ -60,4 +60,4 @@ SCENARIO_MONITOR_CONFIG="$PWD/assets/monitoring.toml" \
 | `resources.jsonl`、`host-resources.jsonl` | 运行进程和主机的资源样本 |
 | `report.json`、`process-intervals.json` | 用例结果、作业退出和服务清理 |
 
-checkpoint 的文件创建和重命名事件给出从外部观测到的写入区间。测量时区分摘要可用、根详情可用和 TUI 首屏。共享主机上的响应时间受同机负载影响，RSS 汇总也可能重复计算共享页。归档前按[排错与清理](troubleshooting.md)检查本轮运行证据。
+checkpoint 的文件创建和重命名事件给出从外部观测到的写入区间。测量时区分摘要可用、根详情可用和 TUI 首屏。共享主机上的响应时间受同机负载影响，RSS 汇总也可能重复计算共享页。通用报告字段见[运行报告与证据](reports.md)，归档前按[排错与清理](troubleshooting.md)检查本轮运行证据。

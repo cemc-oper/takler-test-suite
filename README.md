@@ -29,6 +29,8 @@ uv run run.py run EXE-001 --profile local
 - [快速开始](docs/source/quickstart.md)
 - [用例目录](docs/source/coverage.md)
 - [命令行与退出码](docs/source/cli.md)
+- [环境与配置参考](docs/source/configuration.md)
+- [批量运行与 Selection](docs/source/batch.md)
 - [运行报告与证据](docs/source/reports.md)
 - [CLI/TUI 操作演练](docs/source/operator-exercise.md)
 - [容量与多窗口监控](docs/source/capacity.md)

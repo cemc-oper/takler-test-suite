@@ -83,7 +83,23 @@ Go/HTTP 示例需要先设置 `SCENARIO_GO_CLIENT`；某些查询和安全用例
 uv run run.py run BAS-003 --profile local --client go --transport http
 ```
 
-运行器接受上述选项并不意味着所有用例都适用于每一种组合。具体依赖见[环境准备](baseline.md)和用例说明；已声明的批量组合可参考 `selections/wsl-delivery.toml`。容量用例要求 Python/gRPC。
+运行器接受上述选项并不意味着所有用例都适用于每一种组合。具体依赖见[环境准备](baseline.md)和[环境与配置参考](configuration.md)。
+
+## 客户端与传输组合
+
+下表同时区分 CLI 行为和默认交付清单的**声明覆盖**。“未列入”表示该组合不在 `selections/wsl-delivery.toml` 中，不表示参数无效，也不表示组合已经通过或失败。
+
+| Profile / 客户端 / 传输 | 行为与附加要求 | 默认交付清单的声明覆盖 |
+| --- | --- | --- |
+| `offline` / 不适用 | 直接调用公开定义 API；不启动服务，不接受客户端或传输参数 | 5 个定义和参数用例 |
+| `local` / Python / gRPC | 默认本地组合；需要一个动态 gRPC 端口 | 32 个普通本地用例；`CAP-001`–`004` 也强制要求此组合，但需单独运行 |
+| `local` / Python / HTTP | 需要 Takler `http` extra；同时分配内部 gRPC 端口和 HTTP 端口 | 未列入；可用单用例命令显式验证，例如 `BAS-003` |
+| `local` / Go / gRPC | 需要 `SCENARIO_GO_CLIENT`；查询探针用例另需 `SCENARIO_GO_PROBE` | 未列入；运行前应明确选择用例并检查其依赖 |
+| `local` / Go / HTTP | 需要 HTTP extra、Go 客户端及按需的查询探针；同时分配内部 gRPC 和 HTTP 端口 | 9 个明确列出的用例，详见[默认交付清单](batch.md#默认交付清单) |
+
+Go 下的 `QRY-001`–`003` 和 `SEC-003` 需要查询探针。`EXE-002`、`EXE-003` 无论选择哪种客户端都需要真实 orvix，`EXE-003` 还需要 takflow。容量和监控实现直接使用 Python/gRPC 客户端，其他组合会在准备阶段记为 `environment_blocked`。
+
+组合表描述执行范围和依赖，不是测试结果。单轮判定以 `report.json` 为准，批量判定以 `summary.json` 为准。
 
 ## 查询单次报告
 
@@ -102,4 +118,4 @@ python3 -B run.py inspect exe-001-abcd1234
 | `2` | catalog、参数、用例编号或运行组合无效 | 修正命令或目录后重试；此时通常没有本轮用例报告 |
 | `130` | 用户按 Ctrl+C 中断 | 查看 `interrupted` 结果及中断后的清理记录 |
 
-场景中的预期拒绝、崩溃或异常退出由用例单独断言，不会仅因客户端返回业务错误就把整个用例判为失败。批量入口的聚合结果和退出行为见[快速开始](quickstart.md#批量运行)。
+场景中的预期拒绝、崩溃或异常退出由用例单独断言，不会仅因客户端返回业务错误就把整个用例判为失败。批量入口的聚合结果和退出行为见[批量运行与 Selection](batch.md#中断与退出码)。

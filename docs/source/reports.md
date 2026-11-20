@@ -47,6 +47,30 @@ python3 -B run.py inspect exe-001-abcd1234
 
 ## 证据目录
 
+### 示例：`EXE-001` 运行目录
+
+下面是 `EXE-001` 的典型目录。`<attempt>` 和目录后缀在每轮运行中都会变化；其他用例会添加自己的阶段、恢复或容量证据。
+
+```text
+exe-001-abcd1234/
+├── report.json          # 最终结果、checks、服务代次和清理状态
+├── events.jsonl         # 服务启停、客户端命令和 case_checks 的时间线
+├── connect.yaml         # 本轮客户端连接配置，按私有文件处理
+├── definition.json      # 实际加载的流程定义
+├── loaded.json          # begin 前的公开快照
+├── complete.json        # 流程和任务完成后的公开快照
+├── server.log           # 本次 Takler 服务的标准输出和错误输出
+├── takler.check         # 服务正常停止后写出的最终 checkpoint
+├── home/                # 服务与客户端使用的隔离 HOME
+└── test/
+    ├── t1.job<attempt>  # 实际提交的作业脚本
+    └── t1.<attempt>     # 作业标准输出；report.checks.output 记录相对路径
+```
+
+排查这个用例时，先看 `report.json` 的 `result` 和 `checks`，再用 `events.jsonl` 对齐操作顺序，最后按需查看 `complete.json`、作业输出和 `server.log`。目录默认保留，不要为了“重跑干净”而覆盖或提前删除失败证据。
+
+### 通用证据文件
+
 实际文件由 profile 和用例决定。下表列出常见证据，并非每次运行都会全部生成。
 
 | 文件或目录 | 用途 |
@@ -69,7 +93,7 @@ python3 -B run.py inspect exe-001-abcd1234
 
 ## 批量结果
 
-`reproduce.py` 的批量根目录包含：
+`reproduce.py` 的批量根目录包含（selection 格式和执行方式见[批量运行与 Selection](batch.md)）：
 
 | 文件或目录 | 内容 |
 | --- | --- |

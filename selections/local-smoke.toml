@@ -1,0 +1,14 @@
+schema_version = 1
+name = "Local smoke"
+
+[[groups]]
+name = "offline"
+profile = "offline"
+cases = ["DEF-001"]
+
+[[groups]]
+name = "python-grpc"
+profile = "local"
+client = "python"
+transport = "grpc"
+cases = ["EXE-001"]

@@ -7,6 +7,8 @@
    baseline
    quickstart
    cli
+   configuration
+   batch
    reports
    troubleshooting
    control-timeouts

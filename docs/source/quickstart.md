@@ -90,16 +90,10 @@ python3 -B run.py list
 
 按功能选择用例时可参考[用例目录](coverage.md)。定义和参数用例使用 `--profile offline`，其他自动用例使用 `--profile local`。`local` 默认使用 Python 客户端和 gRPC；其他客户端、传输组合及全局 `--runs-dir` 参数见[命令行与退出码](cli.md)。
 
-默认运行根目录、报告字段和证据保留规则见[运行报告与证据](reports.md)。需要调整共享文件系统上的等待时间时，使用[控制超时](control-timeouts.md)中的配置。
+默认运行根目录、报告字段和证据保留规则见[运行报告与证据](reports.md)。外部组件路径和所有环境变量见[环境与配置参考](configuration.md)；需要调整共享文件系统上的等待时间时，使用[控制超时](control-timeouts.md)中的配置。
 
 ## 批量运行
 
-`reproduce.py` 按 TOML 清单运行一组自动用例。默认清单为 [`selections/wsl-delivery.toml`](../../selections/wsl-delivery.toml)，包含离线、Python/gRPC 和 Go/HTTP 组合。使用套件的 uv 环境时，先执行 `uv sync --locked --group workflow` 安装包括 takflow 在内的 Python 依赖，再按[环境准备](baseline.md)设置 `TAKLER_PYTHON`、Go 客户端、查询探针和 orvix 的路径。
+`reproduce.py` 按 TOML selection 运行一组自动用例，并保存每项报告和 `summary.json`。仓库提供的 `selections/local-smoke.toml` 会把本页的 `DEF-001` 和 `EXE-001` 组成一个最小批量。
 
-```bash
-runs_dir="$HOME/.local/state/takler-test-suite/runs"
-"$TAKLER_PYTHON" -B reproduce.py --selection selections/wsl-delivery.toml \
-    --runs-dir "$runs_dir/batch-01" --workers 4
-```
-
-`--runs-dir` 必须指向尚未创建的目录。`--workers` 默认为 `1`，支持 `1` 至 `4`。入口保存输入清单、执行计划、每项运行的报告和 `summary.json`。任何一项失败、阻塞或未完成时，批量命令以非零状态退出。Ctrl+C 会通知本批正在执行的用例自行收尾。人工观察使用[操作演练](operator-exercise.md)中的单独入口。
+完整的 selection 格式、并发、中断、默认交付清单和运行命令见[批量运行与 Selection](batch.md)。批量清单不代替[人工操作演练](operator-exercise.md)，默认清单也不包含[容量与多窗口监控](capacity.md)用例。
