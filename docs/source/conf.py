@@ -1,6 +1,14 @@
+import sys
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parent
+sys.path.insert(0, str(SOURCE.parents[1] / "src"))
+sys.path.insert(0, str(SOURCE / "_ext"))
+
 project = "Takler Test Suite"
 language = "zh_CN"
-extensions = ["myst_parser"]
+extensions = ["myst_parser", "case_catalog"]
+exclude_patterns = ["_generated/coverage-body.md"]
 nitpicky = True
 
 # Keep the same heading fragments in the Markdown sources and the HTML build.

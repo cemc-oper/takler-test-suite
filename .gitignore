@@ -1,5 +1,6 @@
 /runs/
 /docs/build/
+/docs/source/_generated/
 __pycache__/
 .pytest_cache/
 .ruff_cache/

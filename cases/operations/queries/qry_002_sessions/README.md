@@ -1,15 +1,26 @@
 # QRY-002 查询会话续期与视图重建
 
-在套件仓库根目录运行。用例会等待首个摘要页的续页游标过期，默认约两分钟。选用 Go 客户端时，需额外提供 Go 查询探针。 [环境准备](../../../../docs/source/baseline.md)
+## 前置条件
 
-```bash
-uv run run.py run QRY-002 --profile local
-```
+使用 `local` profile。默认 Python/gRPC 可直接运行；选择 Go 客户端时，必须提供与 Go CLI 同源码版本构建的查询探针，见[环境与配置参考](../../../../docs/source/configuration.md)。
 
-1. 获取摘要和一个真实续页游标。连续增量查询应先保持原 revision，再随两个受控任务的执行收敛到完成状态，并保留正在运行时的 attempt。
-2. 在等待该游标过期时，持续轮询增量会话。旧续页应返回 `snapshot_expired`，而持续轮询的会话仍须保有两个任务的完成状态，并可读取实时详情。重连同一服务后也应读到已收敛的节点。
-3. 暂停服务并替换流程。旧视图须收到 `reset_required` 或标记对应范围失效。重新读取摘要时只应看到流程根和替换后的任务。
+用例等待首个摘要页的续页游标过期，仅这一阶段就约需 120 秒，还需执行两个受控作业和重连检查。共享文件系统较慢时，可按[控制超时](../../../../docs/source/control-timeouts.md)调整 child 和客户端等待。
 
-`RUN_DIR/session-contract.json` 将这些阶段放在一起。用 `first_page.expires_at` 和 `lease_polls` 对照等待过程，再查看 `expired_page`、`reconnected` 和 `rebuilt` 区分续页、重连和重建的结果。
+## 场景步骤
 
-如果用例在生成汇总文件前失败，先查看 `report.json` 的 `reason`，再用 `events.jsonl` 确认最后一次查询操作或会话轮询。
+1. 获取摘要和一个真实续页游标。连续增量查询先保持原 revision，再随两个受控任务执行收敛到完成状态，并保留任务运行时的 attempt。
+2. 等待续页游标过期期间持续轮询增量会话。旧续页必须返回 `snapshot_expired`，持续轮询的会话仍须保有两个任务的完成状态并可读取实时详情；重连同一服务后也应读到已收敛节点。
+3. 暂停服务并替换流程。旧视图须收到 `reset_required` 或对应范围失效标记，重新读取摘要时只应看到流程根和替换后的任务。
+
+## 关键证据
+
+- `session-contract.json` 汇总各阶段：`first_page.expires_at` 和 `lease_polls` 对应等待过程，`expired_page`、`reconnected`、`rebuilt` 分别对应续页过期、重连和视图重建。
+- `producer-active.json`、`downstream-active.json`、`jobs-complete.json` 保存公开任务快照。
+- `job-outputs.json` 和 `process-intervals.json` 核对受控作业输出及进程退出。
+- `report.json` 的 `checks` 汇总不变水位、稀疏变化、租约延续和替换失效判据。
+
+## 排查与限制
+
+如果用例在生成 `session-contract.json` 前失败，先查看 `report.json` 的 `reason`，再用 `events.jsonl` 确认最后一次查询或会话轮询。旧续页过期和替换后的失效响应是预期行为，不应单独视为测试失败。
+
+本用例验证查询会话契约，不代替真实终端中的 TUI 观察；人工操作见[CLI/TUI 操作演练](../../../../docs/source/operator-exercise.md)。

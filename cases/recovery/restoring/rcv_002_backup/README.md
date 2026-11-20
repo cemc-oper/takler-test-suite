@@ -1,0 +1,23 @@
+# RCV-002 主备损坏与启动拒绝
+
+## 前置条件
+
+需要通用在线环境和真实本地 Shell 作业，用于建立两代不同 checkpoint。用例只在私有运行目录的 `fallback/`、`reject/` 中写入截断的损坏样本，不修改原始有效主备或系统其他文件。
+
+## 场景步骤
+
+1. 执行 seed 并正常停止，保存第一代 checkpoint；恢复后再执行 primary_only，停止形成第二代主文件和第一代备份。
+2. 在 `fallback/` 中放置截断主文件和完整备份，启动服务，要求回退到上一代并保持 `recovery` 暂停。
+3. 确认 primary_only 节点不存在、seed 的完成身份不变，且恢复前没有改写输入文件。
+4. 在 `reject/` 中同时放置损坏主备，要求服务以状态 1 拒绝启动、ping 以连接状态 4 失败，且损坏字节保持不变。
+
+## 关键证据
+
+- `first.checkpoint.json`、`second.checkpoint.json`、`first-backup.checkpoint.json` 记录各代公开状态和保存时间。
+- `seed-active.json`、`seed-done.json`、`primary-active.json`、`both-done.json` 保存构建两代状态的作业证据。
+- `backup-restored.json`、`fallback-still-halted.status.json` 核对回退范围和恢复暂停。
+- `startup-refusal.json` 记录服务退出码、ping 退出码和损坏文件未变；`report.json` 的 `checks` 汇总代次、拒绝及身份判据。
+
+## 排查与限制
+
+主备均损坏时服务拒绝启动是预期结果，不要通过删除文件让服务以空树启动。回退后缺少 primary_only 也是正确行为。若文件被提前改写，应保留原始字节和 `startup-refusal.json` 作为证据，不要重跑覆盖该轮目录。
