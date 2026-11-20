@@ -2,7 +2,7 @@
 
 ## 从运行报告定位问题
 
-打开 `RUN_DIR` 中的 `report.json`，查看 `result`、`reason` 和清理字段。也可以用 `run.py inspect` 读取同一报告。批量运行应查看 `summary.json` 的 `expected_runs`、`passed_runs` 和各项退出码。[查看运行报告](quickstart.md#查看运行报告)
+打开 `RUN_DIR` 中的 `report.json`，查看 `result`、`reason` 和清理字段。也可以用 `run.py inspect` 读取同一报告。批量运行应查看 `summary.json` 的 `expected_runs`、`passed_runs` 和各项退出码。字段与证据文件说明见[运行报告与证据](reports.md)。
 
 | `result` | 处理方法 |
 | --- | --- |

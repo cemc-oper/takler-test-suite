@@ -25,10 +25,14 @@ uv run run.py run EXE-001 --profile local
 
 ## 文档
 
+- [环境准备](docs/source/baseline.md)
+- [快速开始](docs/source/quickstart.md)
 - [用例目录](docs/source/coverage.md)
+- [命令行与退出码](docs/source/cli.md)
+- [运行报告与证据](docs/source/reports.md)
 - [CLI/TUI 操作演练](docs/source/operator-exercise.md)
 - [容量与多窗口监控](docs/source/capacity.md)
-- [排错、运行报告与清理](docs/source/troubleshooting.md)
+- [排错与清理](docs/source/troubleshooting.md)
 - [本地构建文档](docs/source/contributing.md#构建文档)
 
 ## 参与贡献

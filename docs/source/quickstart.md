@@ -1,48 +1,96 @@
-# 运行场景
+# 快速开始
 
-先按[环境准备](baseline.md)将 `takler` 和 `takler-test-suite` 两个仓库放在同一父目录下。本页命令从套件仓库根目录执行，`uv run` 使用套件自己的环境和相邻的 Takler 源码。
+本页提供两条完整路径：先运行不启动服务的离线用例 `DEF-001`，再运行使用本地服务和真实 Shell 作业的 `EXE-001`。所有命令都从 `takler-test-suite` 仓库根目录执行。
 
-## 查看并运行用例
+## 准备环境
+
+按[环境准备](baseline.md)安装 Python 3.11 或更新版本和 uv，并将 `takler` 与 `takler-test-suite` 两个仓库放在同一父目录下。首次执行 `uv run` 会自动创建套件的 `.venv`，安装默认的 `scenarios` 依赖组，并以可编辑方式安装相邻的 Takler 源码。
+
+在线路径还需要隔离的 Linux 或 WSL 环境、`ss` 命令，以及所选 Python 环境中的 `takler-server` 和 `takler-client-py`。详细检查方法见[在线用例的系统要求](baseline.md#在线用例的系统要求)。
+
+先校验用例目录：
 
 ```bash
 python3 -B run.py validate
-python3 -B run.py list
+```
+
+成功时输出 `Catalog valid: 41 cases`。如果用例数量随检出版本变化，以实际输出为准。
+
+## 路径一：运行离线用例 DEF-001
+
+`DEF-001` 直接调用 Takler 的公开定义 API，构建两个包含嵌套容器、任务、事件和资源限制的流程。它不启动服务，也不执行 Shell 作业。
+
+先阅读验证目标和通过判据：
+
+```bash
 uv run run.py describe DEF-001
+```
+
+再运行用例：
+
+```bash
 uv run run.py run DEF-001 --profile offline
+```
+
+成功时输出类似：
+
+```text
+RUN_ID=def-001-abcd1234
+RUN_DIR=/absolute/path/to/runs/def-001-abcd1234
+RESULT=passed
+```
+
+实际后缀和目录由本轮运行生成。三个字段的含义是：
+
+- `RUN_ID`：本轮运行的唯一编号，也是运行目录的名称。
+- `RUN_DIR`：保存报告、日志和用例证据的绝对路径。
+- `RESULT`：最终判定；`passed` 表示用例断言和需要的清理均通过。
+
+将下面示例编号替换为实际 `RUN_ID`，查看完整 JSON 报告：
+
+```bash
+python3 -B run.py inspect def-001-abcd1234
+```
+
+`DEF-001` 的 `checks` 记录节点路径与类型、事件、资源限制和流程尚未开始等判据。字段说明见[运行报告与证据](reports.md)。
+
+## 路径二：运行在线用例 EXE-001
+
+确认上述在线系统要求后执行：
+
+```bash
 uv run run.py run EXE-001 --profile local
 ```
 
-`validate` 检查目录条目和用例路径。`list` 输出用例编号、实现状态、形态、可用 profile 和名称。`describe` 读取用例 docstring，显示验证目标、通过判据和运行命令。有同目录 README 时也会给出路径。查看说明无需启动服务。按功能查找用例时，可参考[用例目录](coverage.md)。
+运行器会创建独立的 `HOME` 和 `connect.yaml`，选择动态端口并启动本地 Takler 服务。用例部署并开始 `/test/t1`，执行一次真实 Shell 作业，核对公开快照、child 回报、作业输出和最终 checkpoint，最后停止本次启动的服务。
 
-| Profile | 行为 | 可选参数 |
-| --- | --- | --- |
-| `offline` | 直接调用 Takler 的公开定义 API | 无 |
-| `local` | 启动独立的本地服务，运行用例并清理服务及作业 | `--client python\|go`、`--transport grpc\|http`，默认 Python/gRPC |
-
-套件默认安装 HTTP extra，可用以下命令通过 HTTP 运行客户端配置场景。
-
-```bash
-uv run run.py run BAS-003 --profile local --client python --transport http
-```
-
-## 查看运行报告
-
-`run` 会打印 `RUN_ID`、`RUN_DIR` 和 `RESULT`。打开 `RUN_DIR` 下的 `report.json`，或把下列示例中的编号替换为实际 `RUN_ID` 查看报告。
+成功时同样打印 `RUN_ID`、`RUN_DIR` 和 `RESULT=passed`。将示例编号替换为实际编号查看报告：
 
 ```bash
 python3 -B run.py inspect exe-001-abcd1234
 ```
 
-`--runs-dir` 是全局参数。要指定运行根目录，把它写在 `run` 或 `inspect` 前，并让两条命令使用相同的值。省略时，在 `takler-devel/repo/` 布局中，运行根目录是 `takler-devel` 同级的 `workspace/takler-test-suite/runs`。其他目录布局下使用 `$XDG_STATE_HOME/takler-test-suite/runs`。`XDG_STATE_HOME` 未设或为相对路径时，使用 `~/.local/state/takler-test-suite/runs`。
+除通用字段外，可以重点查看：
 
-| `run` 退出码 | 含义 |
+| 文件或字段 | 核对内容 |
 | --- | --- |
-| `0` | 用例断言和清理均通过 |
-| `1` | 用例失败或缺少运行条件，详见报告中的 `result` 和 `reason` |
-| `2` | 目录、参数、用例或运行组合无效 |
-| `130` | 用户按 Ctrl+C 中断 |
+| `report.json` 的 `checks` | 流程和任务完成、attempt、child 回报、作业输出、进程退出及 checkpoint 判据 |
+| `complete.json` | 完成时的公开节点快照 |
+| `test/` | 实际作业脚本和输出；`checks.output` 给出输出文件的相对路径 |
+| `takler.check` | 服务停止后保存的最终 checkpoint |
+| `report.json` 的 `cleanup` | 服务退出码、端口释放和监听清理 |
 
-场景中的预期业务故障也有独立断言。用例通过时，报告会记录预期的拒绝、崩溃或异常退出。更多字段及常见问题见[排错与清理](troubleshooting.md)。
+如果结果为 `failed` 或 `environment_blocked`，先读报告中的 `reason`，再按[排错与清理](troubleshooting.md)检查 `server.log`、`client-error.log` 或 `error.log`。不要只凭场景中的预期业务错误判断测试失败；这些错误本身也可能是通过判据的一部分。
+
+## 继续运行其他用例
+
+```bash
+python3 -B run.py list
+```
+
+按功能选择用例时可参考[用例目录](coverage.md)。定义和参数用例使用 `--profile offline`，其他自动用例使用 `--profile local`。`local` 默认使用 Python 客户端和 gRPC；其他客户端、传输组合及全局 `--runs-dir` 参数见[命令行与退出码](cli.md)。
+
+默认运行根目录、报告字段和证据保留规则见[运行报告与证据](reports.md)。需要调整共享文件系统上的等待时间时，使用[控制超时](control-timeouts.md)中的配置。
 
 ## 批量运行
 

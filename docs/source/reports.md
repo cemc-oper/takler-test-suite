@@ -1,0 +1,95 @@
+# 运行报告与证据
+
+每次 `run.py run` 都创建独立的 `RUN_DIR`，并打印 `RUN_ID` 和 `RUN_DIR`。`RUN_ID` 是目录名；报告、日志和场景证据都保存在该目录中。批量运行则为每次子运行保留独立报告，并在批量根目录生成 `summary.json`。
+
+## 查看单次报告
+
+直接打开 `RUN_DIR/report.json`，或使用 `inspect`：
+
+```bash
+python3 -B run.py inspect exe-001-abcd1234
+```
+
+如果运行时指定了全局 `--runs-dir`，`inspect` 也必须指定相同目录。完整命令见[命令行与退出码](cli.md)。
+
+## 通用报告字段
+
+以下字段由运行器写入。场景还可以添加自己的字段，因此报告不限于这张表。
+
+| 字段 | 含义 |
+| --- | --- |
+| `run_id`、`case_id` | 本轮运行编号和 catalog 用例编号 |
+| `profile` | `offline` 或 `local` |
+| `started_at`、`ended_at` | UTC ISO 8601 开始和结束时间；运行中尚无 `ended_at` |
+| `platform`、`python` | 操作系统 release 和 Python 版本 |
+| `client`、`transport` | `local` 运行使用的客户端和传输 |
+| `result` | 最终状态，见下表 |
+| `reason` | 失败、环境阻塞或中断的原因；通过时通常为 `null` |
+| `checks` | 用例保存的判据和公开结果，通常通过 `record_checks()` 记录；结构随用例而定 |
+| `control_timeouts_seconds` | 本地服务使用的 `child`、`job`、`client` 控制超时 |
+| `server`、`server_history` | 主服务当前代次及各代次的 PID、端口、配置、日志和 checkpoint 信息 |
+| `cleanup`、`cleanup_history` | 主服务当前代次及各代次的退出、强制终止和端口清理结果 |
+| `cleanup_error` | 收尾阶段异常的异常类名；详细堆栈见清理错误日志 |
+
+`checks` 不是跨用例固定 schema。解释某个用例的判据时，先执行 `run.py describe CASE_ID`，并查看该用例同目录的 README（如果提供）。
+
+### `result` 状态
+
+| 状态 | 含义与处理 |
+| --- | --- |
+| `running` | 初始状态。若运行进程已不存在而报告仍停留在此状态，说明入口可能异常终止，需要检查外部日志、进程和端口 |
+| `passed` | 用例断言和所需清理均通过；场景内可能包含已断言的预期业务失败 |
+| `failed` | 用例判据失败、未预期异常或清理失败。先查 `reason`，再查 `checks`、日志和清理字段 |
+| `environment_blocked` | 缺少可执行文件、系统能力或有效配置。按 `reason` 补齐环境，不等同于 Takler 行为断言失败 |
+| `interrupted` | 收到 Ctrl+C。运行器仍尝试收尾，应核对清理记录 |
+
+退出码与这些状态的对应关系见[命令行与退出码](cli.md)。
+
+## 证据目录
+
+实际文件由 profile 和用例决定。下表列出常见证据，并非每次运行都会全部生成。
+
+| 文件或目录 | 用途 |
+| --- | --- |
+| `report.json` | 通用结果、用例判据、服务和清理信息 |
+| `events.jsonl` | 按时间记录服务启停、客户端操作、故障注入和判据事件；每条含 `at`、`run_id`、`kind` |
+| `connect.yaml`、`home/` | 本地服务本轮使用的连接配置和隔离 HOME，可能含测试凭据 |
+| `server.log`、`server-*.log` | 各服务代次的标准输出和错误输出 |
+| `readiness-error.log` | 服务就绪检查期间的客户端诊断 |
+| `client-error.log` | 未允许失败的客户端命令输出 |
+| `error.log` | 用例未预期异常的 Python 堆栈 |
+| `cleanup-error.log` | 服务停止或用例自定义清理失败的堆栈 |
+| `definition.json`、阶段 JSON | 输入定义和各阶段公开状态，名称由用例决定 |
+| `job-outputs.json` | 真实作业产物、业务标记和输出核对 |
+| `process-intervals.json` | 按 PID、内核启动刻度和观察区间核对作业进程身份 |
+| `takler.check*` | 本地 checkpoint；恢复用例还可能保存引用状态和恢复时间线 |
+| `*.queries.jsonl`、`*.rpc.jsonl`、`resources.jsonl` | 容量与监控用例的查询、RPC 和资源样本 |
+
+排查时先用 `events.jsonl` 对齐时间，再查看对应阶段 JSON 和日志。容量证据的专用口径见[容量与多窗口监控](capacity.md#查看容量证据)。
+
+## 批量结果
+
+`reproduce.py` 的批量根目录包含：
+
+| 文件或目录 | 内容 |
+| --- | --- |
+| `selection.json` | 本轮实际读取的输入清单 |
+| `plan.json` | 展开后的执行计划，包括 group、用例、profile 和可选客户端/传输 |
+| `summary.json` | 聚合结果、预期和通过数量，以及每项子运行结果 |
+| `<group>/<case-id>.log` | 子运行控制台输出，包括 `RUN_ID` 和 `RESULT` |
+| `<group>/<run-id>/` | 每次子运行的完整报告和证据 |
+
+`summary.json` 中：
+
+- `expected_runs` 是计划项数，`passed_runs` 是同时满足 `result == "passed"` 和 `exit_code == 0` 的项数。
+- 总体 `result` 为 `passed`、`failed` 或 `interrupted`。
+- `results` 保留每项的 `run_id`、`result`、`reason`、`exit_code` 和实际 `argv`。
+- 单项可能出现 `not_run` 或 `missing_report`，这些情况都会使批量结果不能判为通过。
+
+批量结果只覆盖 selection 中的自动用例，不包含单独记录的人工观察项。
+
+## 保留、共享与清理
+
+运行目录默认保留。确认本轮服务、受控作业和查询探针已收尾，监听端口已释放，并已归档所需证据后，再删除明确选定的目录。
+
+原始 checkpoint、`private-*`、`security/`、`connect.yaml`、生成的作业脚本和提交文件可能包含测试凭据或本地路径。运行目录应保持私有；共享报告前只选择必要文件并检查敏感内容。详细清理核对见[排错与清理](troubleshooting.md#清理与归档)。

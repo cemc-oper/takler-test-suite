@@ -6,5 +6,7 @@
 
    baseline
    quickstart
+   cli
+   reports
    troubleshooting
    control-timeouts
