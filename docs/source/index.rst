@@ -29,11 +29,9 @@ Takler Test Suite 通过公开 API 和客户端验证 `Takler <https://github.co
    用例目录描述当前检出提供哪些测试，不代表这些用例已在某个 Takler 版本上通过。
    单次结果以该轮的 ``report.json`` 为准，批量结果以 ``summary.json`` 为准。
 
-文档目录
---------
-
 .. toctree::
    :maxdepth: 2
+   :hidden:
 
    start
    guide
