@@ -4,6 +4,7 @@
 .. toctree::
    :maxdepth: 1
 
+   scenarios
    batch
    control-timeouts
    operator-exercise
