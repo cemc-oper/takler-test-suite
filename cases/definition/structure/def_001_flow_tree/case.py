@@ -11,7 +11,7 @@ from takler.tasks.shell import ShellScriptTask
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence):
+def build_bunch():
     bunch = Bunch()
     forecast = bunch.add_flow("forecast")
     prepare = forecast.add_task("prepare")
@@ -23,7 +23,24 @@ def run(evidence):
     ready = prepare.add_event("ready", True)
     slots = forecast.add_limit("slots", 2)
     claim = solve.add_in_limit("slots", "/forecast", tokens=1)
+    nodes = (forecast, prepare, members, member, solve, archive, archive_prepare)
+    return bunch, nodes, ready, slots, claim
 
+
+def run(evidence):
+    bunch, nodes, ready, slots, claim = build_bunch()
+    check_bunch(bunch, nodes, ready, slots, claim)
+    evidence.record_checks(
+        root="/",
+        nodes={"/": "Bunch", **{node.node_path: type(node).__name__ for node in nodes}},
+        event_ready=True,
+        limit={"name": "slots", "capacity": 2, "used": 0, "tokens": 1},
+        flows_begun=False,
+    )
+
+
+def check_bunch(bunch, nodes, ready, slots, claim):
+    forecast, prepare, members, member, solve, archive, archive_prepare = nodes
     expected = (
         ("/forecast", Flow, forecast, None),
         ("/forecast/prepare", Task, prepare, forecast),
@@ -72,11 +89,4 @@ def run(evidence):
             node.state.node_status == NodeStatus.unknown for _, _, node, _ in expected
         ),
         "Construction produced execution state",
-    )
-    evidence.record_checks(
-        root="/",
-        nodes={"/": "Bunch", **{path: kind.__name__ for path, kind, _, _ in expected}},
-        event_ready=True,
-        limit={"name": "slots", "capacity": 2, "used": 0, "tokens": 1},
-        flows_begun=False,
     )

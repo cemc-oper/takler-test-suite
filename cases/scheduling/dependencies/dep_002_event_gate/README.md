@@ -9,13 +9,14 @@
 1. 上游运行时先检查事件未设置，下游保持 `queued`。
 2. 上报无关事件，确认仍不放行。
 3. 上报 `ready`，确认下游在上游仍为 `active` 时即可启动。
-4. 放行两个作业，核对最终业务结果为 21 和资源令牌归零。
+4. 先让下游完成，再让上游完成。核对最终业务结果为 21，实际作业进程并发峰值为 2。
 
 ## 关键证据
 
-- `upstream-active.json`、`downstream-active.json`、`downstream-complete-upstreams-active.json`、`final.json` 保存事件门控各阶段。
+- `upstream-active.json`、`unset-event-blocks.json` 和 `unrelated-event-blocks.json` 保存上游初始运行与两个阻塞窗口的快照。
+- `downstream-active.json`、`downstream-complete-upstream-active.json` 和 `final.json` 保存放行与完成阶段的快照。
 - `report.json` 的 `checks.unset_blocked`、`unrelated_blocked` 和 `released_while_upstream_active` 对应三个核心判据。
-- `job-outputs.json`、`process-intervals.json` 和 `checks.summary` 核对业务输出及真实进程。
+- `job-outputs.json` 和 `checks.summary` 用于核对业务输出。`process-intervals.json` 记录真实进程的运行区间，`checks.process_peak_lower` 和 `checks.process_peak_upper` 均为 2。
 
 ## 排查与限制
 

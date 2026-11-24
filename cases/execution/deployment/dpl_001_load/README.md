@@ -9,7 +9,7 @@
 - `definition.json` 是实际提交的流程定义，`loaded.json` 是加载后的公开快照。
 - `report.json` 的 `checks.paths` 列出流程、容器和两个任务的节点路径。
 - `checks.begun=false`、`task_attempts=0` 确认加载没有启动流程或创建 attempt。
-- `checks.attributes_match=true` 对应参数、limit、事件、meter、触发条件、类型和父子关系判据。
+- `checks.attributes_match=true` 对应节点类型、父子关系和初始状态，也涵盖流程参数与 limit，以及上游任务的事件初值和 meter 范围。
 
 ## 排查与限制
 

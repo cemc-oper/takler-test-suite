@@ -15,6 +15,12 @@
 5. 记录用于判定结果的公开状态、业务输出和清理结果。使用 `evidence.record_checks()` 保存关键判据。场景专用脚本与模板可以放在用例目录中，跨用例共享的资产放在 `assets/`。
 6. 执行目录校验、用例文档契约测试和新增用例。用例总览、分类索引及参考页在 Sphinx 构建时自动生成，不再手工编辑用例表格。共享运行设施的行为变更应在 `tests/` 添加回归测试，提交前按[检查清单](#提交前检查清单)验证。
 
+在同一个 `case.py` 中集中编写流程定义。按实际发生顺序在 `run()` 中写出加载、上报、查询和等待等操作。把已取得的对象、快照或输出传给检查函数，在同一次采样上核对相关判据。简短的 `require()` 可以紧跟在操作之后。阶段证据在观察时保存，最终判据用 `evidence.record_checks()` 记录。
+
+- `build_bunch()` 用公开 API 创建流程树，并保留构建时返回的节点和属性对象。`check_bunch()` 核对查找结果的对象身份、父子顺序、资源引用和初始状态。[DEF-001 源码](../../cases/definition/structure/def_001_flow_tree/case.py)
+- `build_flow()` 返回一个 `Flow`。`run()` 导出定义，通过 `service.client("load", ...)` 调用真实 CLI，再取得一次公开快照交给 `check_loaded_nodes()`。[DPL-001 源码](../../cases/execution/deployment/dpl_001_load/case.py)
+- `build_event_jobs(jobs)` 通过套件的 `Jobs` 设施为真实 Shell 作业配置脚本。`jobs.load()` 默认执行 `load` 和 `begin`。`run()` 使用 `jobs.action()` 上报事件，使用 `jobs.hold()` 检查状态在观察窗口内持续成立，再用 `jobs.phase()` 等待上下游同时活动。[DEP-002 源码](../../cases/scheduling/dependencies/dep_002_event_gate/case.py)
+
 跨用例的运行设施位于 `src/takler_test_suite/harness/`，其中 `monitoring/` 提供 CAP-004 的监控负载、读者窗口和专项检查。用例通过 `takler_test_suite.harness` 导入设施，例如 `from takler_test_suite.harness.runtime import require`。入口脚本可直接从检出目录运行。模块边界和单次运行生命周期见[运行设施架构](architecture.md)。
 
 ## 用例文档规范

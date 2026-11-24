@@ -11,7 +11,7 @@ from takler_test_suite.harness.online import snapshot, write_definition
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence, service):
+def build_flow():
     flow = Flow("deployed")
     flow.add_parameter("MODE", "load-only")
     flow.add_limit("slots", 2)
@@ -22,9 +22,25 @@ def run(evidence, service):
     downstream = group.add_task("downstream")
     downstream.add_trigger("./prepare == complete")
     downstream.add_in_limit("slots", "/deployed")
+    return flow
+
+
+def run(evidence, service):
+    flow = build_flow()
     target = write_definition(evidence, flow)
     service.client("load", str(target))
     nodes = snapshot(evidence, service, "loaded", "/deployed")
+    check_loaded_nodes(nodes)
+    evidence.record_checks(
+        transport=service.transport,
+        paths=sorted(nodes),
+        begun=False,
+        task_attempts=0,
+        attributes_match=True,
+    )
+
+
+def check_loaded_nodes(nodes):
     expected = {
         "/deployed": ("takler.flow", "/"),
         "/deployed/members": ("takler.container", "/deployed"),
@@ -64,10 +80,3 @@ def run(evidence, service):
                 runtime["attempt_id"] is None and runtime["try_no"] == 0,
                 "Loading unexpectedly created an execution attempt",
             )
-    evidence.record_checks(
-        transport=service.transport,
-        paths=sorted(nodes),
-        begun=False,
-        task_attempts=0,
-        attributes_match=True,
-    )
