@@ -15,19 +15,17 @@ from takler.tasks.shell import ShellScriptTask, check_job_creation
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence):
-    home = evidence.directory / "job output with spaces"
-    templates = evidence.directory / "source templates"
-    first = evidence.directory / "includes first"
-    second = evidence.directory / "includes second"
+def prepare_templates(directory):
+    templates = directory / "source templates"
+    first = directory / "includes first"
+    second = directory / "includes second"
     for path in (templates, first, second):
         path.mkdir()
-    for directory, text in ((templates, "local"), (first, "first"), (second, "second")):
-        (directory / "shared.takler").write_text(f"# shared={text}\n")
+    for location, text in ((templates, "local"), (first, "first"), (second, "second")):
+        (location / "shared.takler").write_text(f"# shared={text}\n")
     (first / "ordered.takler").write_text("# ordered=first\n")
     (second / "ordered.takler").write_text("# ordered=second\n")
     (second / "tail.takler").write_text("# tail=second\n")
-    sentinel = evidence.directory / "executed.marker"
     source = templates / "preview.takler"
     source.write_text(
         "#!/bin/bash\n"
@@ -38,12 +36,15 @@ def run(evidence):
         "# fixed-sample={{ PREVIEW_ATTEMPT }} missing=<{{ UNDEFINED }}>\n"
         'touch "{{ SENTINEL }}"\n'
     )
+    return source, (first, second)
 
+
+def build_preview(home, source, include_dirs, sentinel):
     flow = Flow("preview")
     flow.add_parameter(
         {
             "TAKLER_HOME": str(home),
-            "TAKLER_INCLUDE": os.pathsep.join(map(str, (first, second))),
+            "TAKLER_INCLUDE": os.pathsep.join(map(str, include_dirs)),
             "TAKLER_SHELL_JOB_CMD": (
                 "{{ TAKLER_JOB | shquote }} 1> {{ TAKLER_JOBOUT | shquote }} 2>&1"
             ),
@@ -53,39 +54,20 @@ def run(evidence):
         }
     )
     task = flow.add_task(ShellScriptTask("work", script_path=source))
+    return flow, task
+
+
+def run(evidence):
+    home = evidence.directory / "job output with spaces"
+    sentinel = evidence.directory / "executed.marker"
+    source, include_dirs = prepare_templates(evidence.directory)
+    flow, task = build_preview(home, source, include_dirs, sentinel)
     command = task.create_job_script()
     job = home / "preview/work.job0"
     output = home / "preview/work.0"
-    require(
-        command == f"{shlex.quote(str(job))} 1> {shlex.quote(str(output))} 2>&1",
-        "Preview command does not quote both paths",
-    )
-    require(
-        task.find_parameter("TAKLER_JOB").value == job
-        and task.find_parameter("TAKLER_JOBOUT").value == output,
-        "Wrong preview job or output path",
-    )
-    require(
-        job.read_text().splitlines()
-        == [
-            "#!/bin/bash",
-            "# shared=local",
-            "# ordered=first",
-            "# tail=second",
-            "# value=regional sample node=/preview/work try=0",
-            "# fixed-sample=offline-fixture-001 missing=<>",
-            f'touch "{sentinel}"',
-        ],
-        "Rendered content or include precedence differs from expectation",
-    )
-    require(
-        not flow.begun
-        and task.state.node_status == NodeStatus.unknown
-        and task.attempt_id is None
-        and task.try_no == 0,
-        "Preview allocated runtime identity",
-    )
+    check_preview(flow, task, command, job, output, sentinel)
 
+    templates = source.parent
     (templates / "bad_include.takler").write_text(
         '{% include "missing-part.takler" %}\n'
     )
@@ -124,4 +106,36 @@ def run(evidence):
         try_no=0,
         script_executed=False,
         rejected=failures,
+    )
+
+
+def check_preview(flow, task, command, job, output, sentinel):
+    require(
+        command == f"{shlex.quote(str(job))} 1> {shlex.quote(str(output))} 2>&1",
+        "Preview command does not quote both paths",
+    )
+    require(
+        task.find_parameter("TAKLER_JOB").value == job
+        and task.find_parameter("TAKLER_JOBOUT").value == output,
+        "Wrong preview job or output path",
+    )
+    require(
+        job.read_text().splitlines()
+        == [
+            "#!/bin/bash",
+            "# shared=local",
+            "# ordered=first",
+            "# tail=second",
+            "# value=regional sample node=/preview/work try=0",
+            "# fixed-sample=offline-fixture-001 missing=<>",
+            f'touch "{sentinel}"',
+        ],
+        "Rendered content or include precedence differs from expectation",
+    )
+    require(
+        not flow.begun
+        and task.state.node_status == NodeStatus.unknown
+        and task.attempt_id is None
+        and task.try_no == 0,
+        "Preview allocated runtime identity",
     )

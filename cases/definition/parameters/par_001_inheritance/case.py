@@ -10,7 +10,7 @@ from takler.core import Bunch, Parameter
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence):
+def build_bunch():
     root = Bunch()
     root.add_parameter({"LEVEL": 1, "REGION": "north", "OPTIONAL": "root-default"})
     root_only = root.add_flow("root_only").add_task("work")
@@ -23,13 +23,42 @@ def run(evidence):
     override = group.add_task("override")
     override.add_parameter("LEVEL", 4)
     override.add_parameter(Parameter("OPTIONAL", None))
+    return root, forecast, group, root_only, flow_only, inherited, override
 
-    sources = (
-        (root_only, root, 1),
-        (flow_only, forecast, 2),
-        (inherited, group, 3),
-        (override, override, 4),
+
+def run(evidence):
+    root, forecast, group, root_only, flow_only, inherited, override = build_bunch()
+    level_sources = check_parameter_sources(
+        (
+            (root_only, root, 1),
+            (flow_only, forecast, 2),
+            (inherited, group, 3),
+            (override, override, 4),
+        )
     )
+    check_merged_parameters(inherited, override)
+
+    inherited.add_trigger("./override:LEVEL == 4", parse=True)
+    before = inherited.trigger_expression.evaluate()
+    require(before is True, "Variable reference did not resolve")
+    override.add_parameter("LEVEL", 5)
+    after = inherited.trigger_expression.evaluate()
+    require(
+        after is False and inherited.find_parent_parameter("LEVEL").value == 3,
+        "Local override leaked into sibling or variable reference stayed stale",
+    )
+    require(
+        not forecast.begun and override.attempt_id is None,
+        "Parameter checks created runtime",
+    )
+    evidence.record_checks(
+        level_sources=level_sources,
+        merged={"REGION": "north", "ENABLED": True, "SCALE": 1.5, "OPTIONAL": None},
+        variable_reference=[before, after],
+    )
+
+
+def check_parameter_sources(sources):
     result = {}
     for task, owner, expected in sources:
         level = task.find_parent_parameter("LEVEL")
@@ -39,7 +68,11 @@ def run(evidence):
             and task.parameters()["LEVEL"] is level,
             f"Wrong parameter resolution at {task.node_path}",
         )
-        result[task.node_path] = {"source": owner.node_path, "value": expected}
+        result[task.node_path] = {"source": owner.node_path, "value": level.value}
+    return result
+
+
+def check_merged_parameters(inherited, override):
     require(inherited.find_parameter("LEVEL") is None, "Local lookup inherited a value")
     merged = override.parameters()
     require(
@@ -50,24 +83,4 @@ def run(evidence):
         and inherited.find_parent_parameter("OPTIONAL").value == "root-default"
         and override.find_parent_parameter("MISSING") is None,
         "Wrong merged values, null shadowing or missing lookup",
-    )
-    inherited.add_trigger("./override:LEVEL == 4", parse=True)
-    require(
-        inherited.trigger_expression.evaluate() is True,
-        "Variable reference did not resolve",
-    )
-    override.add_parameter("LEVEL", 5)
-    require(
-        inherited.trigger_expression.evaluate() is False
-        and inherited.find_parent_parameter("LEVEL").value == 3,
-        "Local override leaked into sibling or variable reference stayed stale",
-    )
-    require(
-        not forecast.begun and override.attempt_id is None,
-        "Parameter checks created runtime",
-    )
-    evidence.record_checks(
-        level_sources=result,
-        merged={"REGION": "north", "ENABLED": True, "SCALE": 1.5, "OPTIONAL": None},
-        variable_reference=[True, False],
     )

@@ -14,18 +14,50 @@ from takler_test_suite.harness.online import rejected, snapshot, write_definitio
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence, service):
+def build_flow():
     original = Flow("stable")
     original.add_parameter("MARKER", "original")
     original.add_task("keep")
+    return original
+
+
+def run(evidence, service):
+    original = build_flow()
     path = write_definition(evidence, original)
     service.client("load", str(path))
     baseline = snapshot(evidence, service, "before-invalid", "/stable")
     document = json.loads(path.read_bytes())
+    results = {}
+    for label, data, category in invalid_samples(document):
+        candidate = evidence.directory / f"{label}.json"
+        candidate.write_bytes(
+            data if isinstance(data, bytes) else json.dumps(data).encode()
+        )
+        response = service.client("load", str(candidate), allow_failure=True)
+        results[label] = rejected(response, category)
+        # Compare the whole tree, including its definition generation.
+        unchanged = snapshot(evidence, service, f"after-{label}", "/stable")
+        require(
+            unchanged == baseline, f"{label}: failed load changed the original tree"
+        )
+    roots = snapshot(evidence, service, "final-root")
+    require(
+        set(roots) == {"/", "/stable", "/stable/keep"},
+        "Failed load partially added nodes",
+    )
+    evidence.record_checks(
+        transport=service.transport,
+        rejected=results,
+        original_tree_unchanged=True,
+        definition_generation=baseline["/stable"]["summary"]["definition_generation"],
+    )
+
+
+def invalid_samples(document):
     duplicate = copy.deepcopy(document)
     duplicate["root"]["user_parameters"] = [{"name": "MARKER", "value": "replacement"}]
     duplicate["root"]["children"] = [{"name": "unexpected", "type_id": "takler.task"}]
-    invalid = [
+    return (
         ("duplicate_flow", duplicate, "flow_state"),
         (
             "runtime_field",
@@ -45,27 +77,4 @@ def run(evidence, service):
         ),
         ("unknown_version", {**document, "schema_version": 99}, "invalid_request"),
         ("broken_json", b'{"kind":', "invalid_request"),
-    ]
-    results = {}
-    for label, data, category in invalid:
-        candidate = evidence.directory / f"{label}.json"
-        candidate.write_bytes(
-            data if isinstance(data, bytes) else json.dumps(data).encode()
-        )
-        response = service.client("load", str(candidate), allow_failure=True)
-        results[label] = rejected(response, category)
-        unchanged = snapshot(evidence, service, f"after-{label}", "/stable")
-        require(
-            unchanged == baseline, f"{label}: failed load changed the original tree"
-        )
-    roots = snapshot(evidence, service, "final-root")
-    require(
-        set(roots) == {"/", "/stable", "/stable/keep"},
-        "Failed load partially added nodes",
-    )
-    evidence.record_checks(
-        transport=service.transport,
-        rejected=results,
-        original_tree_unchanged=True,
-        definition_generation=baseline["/stable"]["summary"]["definition_generation"],
     )

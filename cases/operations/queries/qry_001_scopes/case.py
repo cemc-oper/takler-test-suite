@@ -12,7 +12,7 @@ from takler_test_suite.harness.probe import Probe
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence, service):
+def build_flow():
     flow = Flow("catalog")
     small = flow.add_container("small")
     for name in ("alpha", "beta"):
@@ -20,9 +20,16 @@ def run(evidence, service):
     bulk = flow.add_container("bulk")
     for index in range(2100):
         bulk.add_task(f"item{index:04}")
-    service.client("load", str(write_definition(evidence, flow)))
+    return flow
+
+
+def run(evidence, service):
+    flow = build_flow()
+    target = write_definition(evidence, flow)
+    service.client("load", str(target))
     service.client("suspend", "/catalog")
     service.client("begin", "catalog")
+
     expected = {
         "/catalog",
         "/catalog/small",
@@ -48,6 +55,7 @@ def run(evidence, service):
             first_page["next_cursor"] and not first_page["complete"],
             "Summary did not exercise multiple pages",
         )
+
         depth_zero = probe.ok("summary", scope="/catalog", depth=0)
         require(depth_zero["paths"] == ["/catalog"], "depth=0 returned descendants")
         selected = probe.ok("summary", scope="/catalog/small", depth=1)
@@ -56,12 +64,14 @@ def run(evidence, service):
             == {"/catalog/small", "/catalog/small/alpha", "/catalog/small/beta"},
             "Subtree scope/depth differs",
         )
+
         before = snapshot(evidence, service, "before-detail", scope="/catalog/small")
         detail = probe.ok(
             "detail", path="/catalog/small/alpha", groups=["parameters", "runtime"]
         )
         after = snapshot(evidence, service, "after-detail", scope="/catalog/small")
         require(before == after, "Read-only detail changed application state")
+
         service.client("force", "complete", "/catalog/small/alpha")
         live = probe.ok("detail", path="/catalog/small/alpha", groups=["runtime"])
         require(
@@ -77,6 +87,7 @@ def run(evidence, service):
             current["nodes"]["/catalog/small/alpha"]["status"] == "complete",
             "Fresh summary did not reflect control mutation",
         )
+
         evidence.write_json(
             "query-contract.json",
             {
@@ -90,6 +101,7 @@ def run(evidence, service):
                 "current": current,
             },
         )
+
     output = service.client("show", "--scope", "/catalog", "--depth", "0")
     require(
         "alpha" not in output.stdout and "item0000" not in output.stdout,

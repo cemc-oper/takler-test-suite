@@ -14,29 +14,25 @@ def run(evidence, service):
     with Jobs(evidence, service) as jobs:
         mixed, expected = start_showcase(jobs)
         output = service.client("show", "--scope", "/showcase", "--show-all")
-        require(
-            all(
-                word in output.stdout
-                for word in (
-                    "queued",
-                    "active",
-                    "aborted",
-                    "complete",
-                    "running",
-                    "failed",
-                    "done",
-                    "blocked",
-                )
-            ),
-            "CLI did not show the four reference states",
-        )
+        check_cli_output(output.stdout)
         evidence.write_json(
             "cli-presentation.json",
             {"stdout": output.stdout, "stderr": output.stderr, "reference": mixed},
         )
         expected = finish_showcase(jobs, mixed, expected)
+        checks = jobs.finish(expected, capacity=3)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=3),
+            **checks,
             cli_four_states=True,
             tui="separate_interactive_check_required",
         )
+
+
+def check_cli_output(stdout):
+    states = ("queued", "active", "aborted", "complete")
+    tasks = ("running", "failed", "done", "blocked")
+    require(
+        all(state in stdout for state in states)
+        and all(task in stdout for task in tasks),
+        "CLI did not show the four reference states",
+    )

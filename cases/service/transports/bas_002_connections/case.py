@@ -13,8 +13,10 @@ from takler_test_suite.harness.runtime import require
 
 
 def run(evidence, service):
-    status = json.loads(service.client("server-status").stdout)
+    response = service.client("server-status")
+    status = json.loads(response.stdout)
     require(status["status"] == "running", "Expected reachable service")
+
     # Reserve an unused port without accepting connections.
     with socket.socket(socket.AF_INET6) as reserved:
         reserved.bind(("::", 0))
@@ -25,9 +27,11 @@ def run(evidence, service):
             allow_failure=True,
         )
         wrong_result = rejected(wrong, "ClientConnectionError", 4)
+
     service.stop()
     lost = service.client("ping", allow_failure=True)
     lost_result = rejected(lost, "ClientConnectionError", 4)
+
     evidence.record_checks(
         transport=service.transport,
         reachable=True,

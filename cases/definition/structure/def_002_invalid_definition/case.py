@@ -26,10 +26,9 @@ def document(children=None, **root_fields):
     }
 
 
-def run(evidence):
+def invalid_samples(marker):
     task = {"type_id": "takler.task", "name": "work"}
-    marker = "synthetic-redaction-probe"
-    cases = (
+    return (
         (
             "wrong_version",
             parse_definition,
@@ -94,18 +93,26 @@ def run(evidence):
             "invalid_reference",
         ),
     )
+
+
+def run(evidence):
+    marker = "synthetic-redaction-probe"
     fixtures = evidence.directory / "invalid"
     fixtures.mkdir()
     results = {}
-    for label, api, source, expected in cases:
+    for label, api, source, expected in invalid_samples(marker):
         text = source if isinstance(source, str) else json.dumps(source, indent=2)
         path = fixtures / f"{label}.json"
         path.write_text(text + "\n")
+        payload = path.read_bytes()
         if api is build_definition:
             # Structurally valid fixtures must reach the semantic builder.
-            parse_definition(path.read_bytes())
+            parsed = parse_definition(payload)
         try:
-            api(path.read_bytes())
+            if api is build_definition:
+                build_definition(parsed)
+            else:
+                parse_definition(payload)
         except DefinitionError as exc:
             require(
                 exc.code == expected, f"{label}: expected {expected}, got {exc.code}"

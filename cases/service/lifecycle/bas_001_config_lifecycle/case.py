@@ -14,15 +14,10 @@ from takler_test_suite.harness.runtime import require
 
 def run(evidence, service):
     config = json.loads(service.config.read_text())
-    require(
-        config["server"]["transport"] == service.transport, "Wrong configured transport"
-    )
-    require(
-        config["server"]["address"]["port"] == str(service.grpc_port)
-        and config["checkpoint"] == {"file": str(service.checkpoint), "interval": 600},
-        "Wrong isolated service config",
-    )
-    status = json.loads(service.client("server-status").stdout)
+    check_config(config, service)
+
+    response = service.client("server-status")
+    status = json.loads(response.stdout)
     require(
         status["status"] == "running"
         and status["halt_causes"] == []
@@ -31,16 +26,8 @@ def run(evidence, service):
         "Fresh service has unexpected status",
     )
     nodes = snapshot(evidence, service, "fresh")
-    require(set(nodes) == {"/"}, "Fresh service is not empty")
-    parameters = {
-        item["name"]: item["value"]
-        for item in nodes["/"]["groups"]["parameters"]["generated"]
-    }
-    require(
-        parameters["TAKLER_HOST"] == "127.0.0.1"
-        and str(parameters["TAKLER_PORT"]) == str(service.grpc_port),
-        "Advertised address differs from the configured service",
-    )
+    check_fresh_nodes(nodes, service.grpc_port)
+
     service.stop()
     saved = json.loads(service.checkpoint.read_bytes())
     require(
@@ -57,4 +44,28 @@ def run(evidence, service):
         startup_status="running",
         listener_owned=True,
         stopped_cleanly=True,
+    )
+
+
+def check_config(config, service):
+    require(
+        config["server"]["transport"] == service.transport, "Wrong configured transport"
+    )
+    require(
+        config["server"]["address"]["port"] == str(service.grpc_port)
+        and config["checkpoint"] == {"file": str(service.checkpoint), "interval": 600},
+        "Wrong isolated service config",
+    )
+
+
+def check_fresh_nodes(nodes, grpc_port):
+    require(set(nodes) == {"/"}, "Fresh service is not empty")
+    parameters = {
+        item["name"]: item["value"]
+        for item in nodes["/"]["groups"]["parameters"]["generated"]
+    }
+    require(
+        parameters["TAKLER_HOST"] == "127.0.0.1"
+        and str(parameters["TAKLER_PORT"]) == str(grpc_port),
+        "Advertised address differs from the configured service",
     )

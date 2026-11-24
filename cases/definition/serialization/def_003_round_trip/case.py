@@ -13,7 +13,10 @@ from takler.tasks.shell import ShellScriptTask
 from takler_test_suite.harness.runtime import require
 
 
-def run(evidence):
+TRIGGER = "./prepare == complete and ./prepare:ready == set"
+
+
+def build_flow():
     flow = Flow("forecast")
     flow.add_parameter("MODE", "offline")
     flow.add_parameter(Parameter("OPTIONAL", None))
@@ -23,20 +26,50 @@ def run(evidence):
     prepare.set_default_node_status(NodeStatus.complete)
     prepare.add_event("ready", True)
     prepare.add_meter("progress", 5, 100)
-    require(prepare.set_event("ready", False), "Could not set in-memory event sample")
-    require(prepare.set_meter("progress", 73), "Could not set in-memory meter sample")
     solve = flow.add_task(
         ShellScriptTask("solve", script_path="templates with spaces/solve.takler")
     )
-    trigger = "./prepare == complete and ./prepare:ready == set"
-    solve.add_trigger(trigger)
+    solve.add_trigger(TRIGGER)
     solve.add_in_limit("slots", "/forecast", tokens=2)
     solve.add_time("07:30")
+    return flow, prepare
+
+
+def run(evidence):
+    flow, prepare = build_flow()
+    event_set = prepare.set_event("ready", False)
+    require(event_set, "Could not set in-memory event sample")
+    meter_set = prepare.set_meter("progress", 73)
+    require(meter_set, "Could not set in-memory meter sample")
 
     document = export_definition(flow)
     path = evidence.directory / "definition.json"
     path.write_text(document.model_dump_json(indent=2) + "\n")
-    text = path.read_text()
+    payload = path.read_bytes()
+    check_pure_definition(payload.decode())
+
+    parsed = parse_definition(payload)
+    check_parsed_definition(parsed)
+    rebuilt = build_definition(parsed)
+    check_rebuilt_defaults(rebuilt, flow)
+    re_exported = export_definition(rebuilt)
+    require(re_exported == parsed, "Definition changed on re-export")
+    require(
+        prepare.find_event("ready").value is False
+        and prepare.find_meter("progress").value == 73,
+        "Export or rebuild modified the source runtime sample",
+    )
+    evidence.record_checks(
+        schema_version=1,
+        flow=rebuilt.node_path,
+        tasks=["/forecast/prepare", "/forecast/solve"],
+        source_sample={"ready": False, "progress": 73},
+        rebuilt_defaults={"ready": True, "progress": 5, "begun": False, "try_no": 0},
+        re_export_equal=True,
+    )
+
+
+def check_pure_definition(text):
     for field in (
         "runtime",
         "secrets",
@@ -51,7 +84,8 @@ def run(evidence):
     ):
         require(f'"{field}":' not in text, f"Pure definition includes {field}")
 
-    parsed = parse_definition(path.read_bytes())
+
+def check_parsed_definition(parsed):
     require(
         (parsed.kind, parsed.schema_version, parsed.root.name)
         == ("takler.definition", 1, "forecast"),
@@ -81,14 +115,15 @@ def run(evidence):
         "Wrong event, meter or default status definition",
     )
     require(
-        solve_wire["trigger"] == trigger
+        solve_wire["trigger"] == TRIGGER
         and solve_wire["in_limits"]
         == [{"limit_name": "slots", "node_path": "/forecast", "tokens": 2}]
         and solve_wire["times"] == [{"time": "07:30"}],
         "Wrong trigger, limit reference or time definition",
     )
 
-    rebuilt = build_definition(parsed)
+
+def check_rebuilt_defaults(rebuilt, flow):
     new_prepare = rebuilt.find_node("/forecast/prepare")
     new_solve = rebuilt.find_node("/forecast/solve")
     require(
@@ -97,7 +132,7 @@ def run(evidence):
         and not rebuilt.begun
         and type(new_solve) is ShellScriptTask
         and new_solve.script_path == "templates with spaces/solve.takler"
-        and new_solve.trigger_expression.expression_str == trigger
+        and new_solve.trigger_expression.expression_str == TRIGGER
         and new_solve.attempt_id is None
         and new_solve.try_no == 0,
         "Rebuilt flow differs from the expected offline structure",
@@ -110,18 +145,4 @@ def run(evidence):
         and rebuilt.find_limit("slots").value == 0
         and not rebuilt.validate_limit_references(),
         "Rebuild did not restore fresh definition defaults",
-    )
-    require(export_definition(rebuilt) == parsed, "Definition changed on re-export")
-    require(
-        prepare.find_event("ready").value is False
-        and prepare.find_meter("progress").value == 73,
-        "Export or rebuild modified the source runtime sample",
-    )
-    evidence.record_checks(
-        schema_version=1,
-        flow=rebuilt.node_path,
-        tasks=["/forecast/prepare", "/forecast/solve"],
-        source_sample={"ready": False, "progress": 73},
-        rebuilt_defaults={"ready": True, "progress": 5, "begun": False, "try_no": 0},
-        re_export_equal=True,
     )
