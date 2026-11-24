@@ -24,7 +24,8 @@ def prepare(evidence, service):
 def run(evidence, service):
     flow = Flow("authorized")
     flow.add_task("work")
-    service.client("load", str(write_definition(evidence, flow)))
+    target = write_definition(evidence, flow)
+    service.client("load", str(target))
     before = snapshot(evidence, service, "before")
     missing = without_config(service)
     wrong = {
@@ -33,35 +34,29 @@ def run(evidence, service):
     }
     results = {}
     for name, env in (("missing", missing), ("wrong", wrong)):
-        require(
-            service.client("ping", env=env).returncode == 0,
-            "Public ping required operator credentials",
+        ping = service.client("ping", env=env)
+        require(ping.returncode == 0, "Public ping required operator credentials")
+
+        query = service.client(
+            "snapshot", "--scope", "/authorized", env=env, allow_failure=True
         )
-        results[name + "_query"] = denied(
-            evidence,
-            service.client(
-                "snapshot", "--scope", "/authorized", env=env, allow_failure=True
-            ),
-            name + "-query",
+        results[f"{name}_query"] = denied(evidence, query, f"{name}-query")
+        control = service.client(
+            "suspend", "/authorized/work", env=env, allow_failure=True
         )
-        results[name + "_control"] = denied(
-            evidence,
-            service.client("suspend", "/authorized/work", env=env, allow_failure=True),
-            name + "-control",
-        )
+        results[f"{name}_control"] = denied(evidence, control, f"{name}-control")
+
     whitelist = service.directory / "security/whitelist"
     original = whitelist.read_text()
     try:
         whitelist.write_text("__scn07_unlisted_user__\n")
-        results["unlisted_user"] = denied(
-            evidence,
-            service.client("suspend", "/authorized/work", allow_failure=True),
-            "unlisted-user",
-        )
+        control = service.client("suspend", "/authorized/work", allow_failure=True)
+        results["unlisted_user"] = denied(evidence, control, "unlisted-user")
     finally:
         whitelist.write_text(original)
     after = snapshot(evidence, service, "after-denials")
     require(after == before, "Denied requests changed the tree")
+
     service.client("suspend", "/authorized/work")
     accepted = snapshot(evidence, service, "valid-control")
     require(

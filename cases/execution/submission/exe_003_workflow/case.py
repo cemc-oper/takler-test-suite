@@ -187,13 +187,15 @@ def run(evidence, service, *, observe=None):
                 not loaded[f"/{name}"]["groups"]["runtime"]["begun"],
                 "Load unexpectedly began the workflow",
             )
+
             service.client("begin", name)
             states = {
                 paths["prepare"]: "active",
                 **{paths[t]: "queued" for t in TASKS[1:]},
             }
             active = jobs.phase(f"{name}-prepare", states)
-            expected[jobs.action(active, paths["prepare"], "success")] = "success"
+            prepare_key = jobs.action(active, paths["prepare"], "success")
+            expected[prepare_key] = "success"
             states = {
                 paths["prepare"]: "complete",
                 paths["left"]: "active",
@@ -214,64 +216,25 @@ def run(evidence, service, *, observe=None):
             states[paths["left"]] = "complete"
             jobs.phase(f"{name}-left-complete", states)
             jobs.hold(f"{name}-merge-blocked", states)
+
             outcome = "failure" if fail else "success"
             right_key = jobs.action(both, paths["right"], outcome)
             expected[right_key] = outcome
             parallel[name] = {"left": left_key, "right": right_key}
             states[paths["right"]] = "aborted" if fail else "complete"
             if fail:
-                failed = jobs.phase("business-failure", states)
-                require(
-                    "exit=7"
-                    in failed[paths["right"]]["groups"]["runtime"]["aborted_reason"],
-                    "Controlled shell failure was not reported",
-                )
-                jobs.hold("failed-branch-blocks-merge", states)
-                require(
-                    not (jobs.data / f"{name}.result.txt").exists(),
-                    "Failed workflow produced a merge result",
-                )
-                final = failed
+                final = finish_failed_workflow(jobs, name, paths, states)
             else:
-                states[paths["merge"]] = "active"
-                merge = jobs.phase("merge-started", states)
-                require(
-                    (jobs.data / f"{name}.result.txt").read_bytes() == EXPECTED_RESULT,
-                    "Business result differs from independent expected bytes",
-                )
-                expected[jobs.action(merge, paths["merge"], "success")] = "success"
-                final = jobs.phase(
-                    "workflow-complete", {p: "complete" for p in paths.values()}
-                )
-                times = {
-                    task: final[path]["groups"]["runtime"]
-                    for task, path in paths.items()
-                }
-                instant = datetime.fromisoformat
-                require(
-                    all(
-                        instant(times["prepare"]["ended_at"])
-                        <= instant(times[branch]["submitted_at"])
-                        for branch in ("left", "right")
-                    ),
-                    "A branch submitted before prepare completed",
-                )
-                require(
-                    max(
-                        instant(times[branch]["ended_at"])
-                        for branch in ("left", "right")
-                    )
-                    <= instant(times["merge"]["submitted_at"])
-                    <= instant(times["merge"]["started_at"]),
-                    "Merge submitted before both branches completed",
-                )
-                evidence.write_json("business-timeline.json", times)
+                final, merge_key = finish_successful_workflow(jobs, name, paths, states)
+                expected[merge_key] = "success"
+                check_business_timeline(evidence, final, paths)
             for task in TASKS[:3] if fail else TASKS:
                 sidecar(jobs, final[paths[task]], f"{name}-{task}-final")
                 require(
                     final[paths[task]]["groups"]["runtime"]["try_no"] == 1,
                     "Business task was retried",
                 )
+
         capacity = 2
         if observe is not None:
             extra = observe(jobs)
@@ -297,3 +260,49 @@ def run(evidence, service, *, observe=None):
             exercise=observe is not None,
             tui="manual_observation_recorded_separately",
         )
+
+
+def finish_failed_workflow(jobs, name, paths, states):
+    failed = jobs.phase("business-failure", states)
+    require(
+        "exit=7" in failed[paths["right"]]["groups"]["runtime"]["aborted_reason"],
+        "Controlled shell failure was not reported",
+    )
+    jobs.hold("failed-branch-blocks-merge", states)
+    require(
+        not (jobs.data / f"{name}.result.txt").exists(),
+        "Failed workflow produced a merge result",
+    )
+    return failed
+
+
+def finish_successful_workflow(jobs, name, paths, states):
+    states[paths["merge"]] = "active"
+    merge = jobs.phase("merge-started", states)
+    require(
+        (jobs.data / f"{name}.result.txt").read_bytes() == EXPECTED_RESULT,
+        "Business result differs from independent expected bytes",
+    )
+    merge_key = jobs.action(merge, paths["merge"], "success")
+    final = jobs.phase("workflow-complete", {p: "complete" for p in paths.values()})
+    return final, merge_key
+
+
+def check_business_timeline(evidence, final, paths):
+    times = {task: final[path]["groups"]["runtime"] for task, path in paths.items()}
+    instant = datetime.fromisoformat
+    require(
+        all(
+            instant(times["prepare"]["ended_at"])
+            <= instant(times[branch]["submitted_at"])
+            for branch in ("left", "right")
+        ),
+        "A branch submitted before prepare completed",
+    )
+    require(
+        max(instant(times[branch]["ended_at"]) for branch in ("left", "right"))
+        <= instant(times["merge"]["submitted_at"])
+        <= instant(times["merge"]["started_at"]),
+        "Merge submitted before both branches completed",
+    )
+    evidence.write_json("business-timeline.json", times)

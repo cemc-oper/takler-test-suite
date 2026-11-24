@@ -22,7 +22,7 @@ def run(evidence, service):
         jobs.load(seed)
         seed_path, primary_path = "/seed/work", "/primary_only/work"
         first_active = jobs.phase("seed-active", {seed_path: "active"})
-        expected = {jobs.action(first_active, seed_path, "success"): "success"}
+        seed_key = jobs.action(first_active, seed_path, "success")
         first_done = jobs.phase("seed-done", {seed_path: "complete"})
         service.stop()
         first_raw, first = checkpoint(
@@ -37,7 +37,7 @@ def run(evidence, service):
         active = jobs.phase(
             "primary-active", {seed_path: "complete", primary_path: "active"}
         )
-        expected[jobs.action(active, primary_path, "success")] = "success"
+        primary_key = jobs.action(active, primary_path, "success")
         jobs.phase("both-done", {seed_path: "complete", primary_path: "complete"})
         service.stop()
         second_raw, second = checkpoint(
@@ -54,12 +54,11 @@ def run(evidence, service):
             backup_raw == first_raw and first_raw != second_raw,
             "Primary/backup generations did not differ as intended",
         )
-        fallback_dir = evidence.directory / "fallback"
-        fallback_dir.mkdir()
-        service.checkpoint = fallback_dir / "takler.check"
-        service.checkpoint.write_bytes(second_raw[:64])
-        fallback_backup = fallback_dir / "takler.check.b"
-        fallback_backup.write_bytes(first_raw)
+
+        corrupt_primary = second_raw[:64]
+        service.checkpoint, fallback_backup = write_checkpoint_pair(
+            evidence.directory / "fallback", corrupt_primary, first_raw
+        )
         service.start()
         recovered(evidence, service, first, source="backup", in_flight=0)
         restored = jobs.view("backup-restored")
@@ -74,23 +73,22 @@ def run(evidence, service):
             "Backup changed completed task identity",
         )
         jobs.hold("backup-remains-halted", {seed_path: "complete"})
+        halted = status(evidence, service, "fallback-still-halted")
         require(
-            status(evidence, service, "fallback-still-halted")["halt_causes"]
-            == ["recovery"],
+            halted["halt_causes"] == ["recovery"],
             "Backup recovery did not remain halted",
         )
         require(
-            service.checkpoint.read_bytes() == second_raw[:64]
+            service.checkpoint.read_bytes() == corrupt_primary
             and fallback_backup.read_bytes() == first_raw,
             "Fallback wrote files before shutdown",
         )
         service.stop()
-        reject_dir = evidence.directory / "reject"
-        reject_dir.mkdir()
-        service.checkpoint = reject_dir / "takler.check"
-        reject_backup = reject_dir / "takler.check.b"
-        service.checkpoint.write_bytes(second_raw[:64])
-        reject_backup.write_bytes(first_raw[:64])
+
+        corrupt_backup = first_raw[:64]
+        service.checkpoint, reject_backup = write_checkpoint_pair(
+            evidence.directory / "reject", corrupt_primary, corrupt_backup
+        )
         service.start(expect_rejection=True)
         ping = service.client("ping", allow_failure=True)
         require(
@@ -98,8 +96,8 @@ def run(evidence, service):
             "Refused service did not produce a bounded connection error",
         )
         require(
-            service.checkpoint.read_bytes() == second_raw[:64]
-            and reject_backup.read_bytes() == first_raw[:64],
+            service.checkpoint.read_bytes() == corrupt_primary
+            and reject_backup.read_bytes() == corrupt_backup,
             "Refused startup changed corrupt files",
         )
         evidence.write_json(
@@ -113,8 +111,9 @@ def run(evidence, service):
             },
         )
         service.stop()
+        checks = jobs.finish({seed_key: "success", primary_key: "success"}, capacity=1)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=1),
+            **checks,
             backup_is_previous_generation=True,
             primary_saved_at=second["saved_at"],
             backup_saved_at=first["saved_at"],
@@ -124,3 +123,12 @@ def run(evidence, service):
             refused_exit=1,
             refused_ping_exit=4,
         )
+
+
+def write_checkpoint_pair(directory, primary_bytes, backup_bytes):
+    directory.mkdir()
+    primary = directory / "takler.check"
+    backup = directory / "takler.check.b"
+    primary.write_bytes(primary_bytes)
+    backup.write_bytes(backup_bytes)
+    return primary, backup

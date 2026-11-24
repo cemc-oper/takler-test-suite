@@ -27,16 +27,21 @@ def prepare(evidence, service):
     service.checkpoint_interval = 35
 
 
+def build_flow(jobs):
+    flow = jobs.flow("crash")
+    flow.add_limit("work", 2)
+    for name, trigger in (
+        ("saved", None),
+        ("late_complete", None),
+        ("late_submit", "./late_complete == complete"),
+    ):
+        jobs.task(flow, name, trigger).add_in_limit("work")
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        flow = jobs.flow("crash")
-        flow.add_limit("work", 2)
-        for name, trigger in (
-            ("saved", None),
-            ("late_complete", None),
-            ("late_submit", "./late_complete == complete"),
-        ):
-            jobs.task(flow, name, trigger).add_in_limit("work")
+        flow = build_flow(jobs)
         saved, late_complete, late_submit = [
             f"/crash/{name}" for name in ("saved", "late_complete", "late_submit")
         ]
@@ -45,7 +50,8 @@ def run(evidence, service):
             "initial-active",
             {saved: "active", late_complete: "active", late_submit: "queued"},
         )
-        expected = {jobs.action(initial, saved, "success"): "success"}
+        saved_key = jobs.action(initial, saved, "success")
+        expected = {saved_key: "success"}
         states = {saved: "complete", late_complete: "active", late_submit: "queued"}
         before = jobs.phase("before-checkpoint", states)
         require(
@@ -68,36 +74,34 @@ def run(evidence, service):
             "Status and published checkpoint differ",
         )
         publication_observed_ns = time.monotonic_ns()
-        expected[jobs.action(before, late_complete, "success")] = "success"
+
+        late_key = jobs.action(before, late_complete, "success")
+        expected[late_key] = "success"
         changed = jobs.phase(
             "after-checkpoint",
             {saved: "complete", late_complete: "complete", late_submit: "active"},
         )
         completed = changed[late_complete]["groups"]["runtime"]
         submitted = changed[late_submit]["groups"]["runtime"]
-        require(
-            instant(reference["saved_at"])
-            < instant(completed["ended_at"])
-            <= instant(submitted["submitted_at"])
-            <= instant(submitted["started_at"]),
-            "Cannot prove checkpoint/completion/submission order",
-        )
+        check_crash_order(reference, completed, submitted)
+        external_paths = (late_complete, late_submit)
         baseline_external = external(
-            evidence, jobs, changed, [late_complete, late_submit], "before-crash"
+            evidence, jobs, changed, external_paths, "before-crash"
         )
-        require(
-            not baseline_external[late_complete]["same_process_alive"]
-            and baseline_external[late_submit]["same_process_alive"],
+        check_external_pair(
+            baseline_external,
+            external_paths,
             "External jobs differ from the intended crash window",
         )
+
         backup = service.checkpoint.with_name(service.checkpoint.name + ".b")
         require(
             service.checkpoint.read_bytes() == raw and not backup.exists(),
             "Another checkpoint closed the intended loss window",
         )
+        before_kill = status(evidence, service, "before-kill")
         require(
-            status(evidence, service, "before-kill")["last_checkpoint_at"]
-            == published["last_checkpoint_at"],
+            before_kill["last_checkpoint_at"] == published["last_checkpoint_at"],
             "Checkpoint changed before SIGKILL",
         )
         killed_at = timestamp()
@@ -114,12 +118,13 @@ def run(evidence, service):
             "SIGKILL wrote or changed a checkpoint",
         )
         offline_external = external(
-            evidence, jobs, changed, [late_complete, late_submit], "after-crash"
+            evidence, jobs, changed, external_paths, "after-crash"
         )
         require(
             offline_external[late_submit]["same_process_alive"],
             "SIGKILL did not leave the observed external job alive",
         )
+
         service.checkpoint_interval = 600
         service.start()
         recovered(evidence, service, reference)
@@ -127,37 +132,17 @@ def run(evidence, service):
         same_runtime(reference, restored, states)
         jobs.usage(restored, "/crash", [late_complete])
         after_external = external(
-            evidence, jobs, changed, [late_complete, late_submit], "after-restart"
+            evidence, jobs, changed, external_paths, "after-restart"
         )
-        require(
-            not after_external[late_complete]["same_process_alive"]
-            and after_external[late_submit]["same_process_alive"],
+        check_external_pair(
+            after_external,
+            external_paths,
             "Recovered state was confused with actual external processes",
         )
-        started = time.monotonic()
-        samples = 0
-        while time.monotonic() - started < 13:
-            current = jobs.view("latest")
-            same_runtime(reference, current, states)
-            require(
-                len(jobs.intervals) == 3
-                and len(list(evidence.directory.rglob("*.job*"))) == 3,
-                "Recovery automatically resubmitted a job",
-            )
-            require(
-                status(evidence, service, "latest-status")["halt_causes"]
-                == ["recovery"],
-                "Recovery halt disappeared",
-            )
-            samples += 1
-            time.sleep(0.25)
-        evidence.record(
-            "recovery_halt_held",
-            elapsed_s=time.monotonic() - started,
-            samples=samples,
-            original_external_job_present=True,
-        )
-        expected[jobs.action(changed, late_submit, "quiet")] = "quiet"
+        hold_recovery(jobs, reference, states)
+
+        cleanup_key = jobs.action(changed, late_submit, "quiet")
+        expected[cleanup_key] = "quiet"
         final = jobs.view("external-cleaned-without-report")
         same_runtime(reference, final, states)
         require(
@@ -188,8 +173,9 @@ def run(evidence, service):
                 "state_repaired_from_logs": False,
             },
         )
+        checks = jobs.finish(expected, capacity=2)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=2),
+            **checks,
             sigkill_returncode=-9,
             checkpoint_unchanged=True,
             recovered_default_halted=True,
@@ -204,3 +190,48 @@ def run(evidence, service):
             service_helper_count=len(helpers),
             state_repaired_from_logs=False,
         )
+
+
+def check_crash_order(reference, completed, submitted):
+    require(
+        instant(reference["saved_at"])
+        < instant(completed["ended_at"])
+        <= instant(submitted["submitted_at"])
+        <= instant(submitted["started_at"]),
+        "Cannot prove checkpoint/completion/submission order",
+    )
+
+
+def check_external_pair(observed, paths, message):
+    completed, submitted = paths
+    require(
+        not observed[completed]["same_process_alive"]
+        and observed[submitted]["same_process_alive"],
+        message,
+    )
+
+
+def hold_recovery(jobs, reference, states):
+    evidence, service = jobs.evidence, jobs.service
+    started = time.monotonic()
+    samples = 0
+    while time.monotonic() - started < 13:
+        current = jobs.view("latest")
+        same_runtime(reference, current, states)
+        require(
+            len(jobs.intervals) == 3
+            and len(list(evidence.directory.rglob("*.job*"))) == 3,
+            "Recovery automatically resubmitted a job",
+        )
+        require(
+            status(evidence, service, "latest-status")["halt_causes"] == ["recovery"],
+            "Recovery halt disappeared",
+        )
+        samples += 1
+        time.sleep(0.25)
+    evidence.record(
+        "recovery_halt_held",
+        elapsed_s=time.monotonic() - started,
+        samples=samples,
+        original_external_job_present=True,
+    )

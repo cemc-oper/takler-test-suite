@@ -20,39 +20,39 @@ def prepare(evidence, service):
     service.security["query_redacted_parameters"] = ["API_KEY"]
 
 
-def run(evidence, service):
+def build_flows(api_key):
     flow = Flow("redacted")
     flow.add_parameter(
         {
-            "API_KEY": private_secret(evidence, "api_key"),
+            "API_KEY": api_key,
             "PUBLIC_VALUE": "visible-sample",
         }
     )
     flow.add_task("work")
     other = Flow("outside")
     other.add_task("work")
-    service.client(
-        "load", str(write_definition(evidence, flow, "private-definition.json"))
-    )
-    service.client("load", str(write_definition(evidence, other, "outside.json")))
+    return flow, other
+
+
+def run(evidence, service):
+    api_key = private_secret(evidence, "api_key")
+    flow, other = build_flows(api_key)
+    private_target = write_definition(evidence, flow, "private-definition.json")
+    service.client("load", str(private_target))
+    outside_target = write_definition(evidence, other, "outside.json")
+    service.client("load", str(outside_target))
+
     before = snapshot(evidence, service, "before")
     public = service.client("show", "--scope", "/redacted", "--show-all")
     assert_no_secrets(evidence, public.stdout, public.stderr, json.dumps(before))
-    items = {
-        item["name"]: item
-        for item in before["/redacted"]["groups"]["parameters"]["user"]
-    }
-    require(
-        items["API_KEY"]["redacted"]
-        and items["API_KEY"].get("value") is None
-        and items["PUBLIC_VALUE"]["value"] == "visible-sample",
-        "Public parameter redaction is incorrect",
-    )
+    check_public_parameters(before)
+
     with Probe(evidence, service) as probe:
         summary = probe.ok("summary", scope="/redacted")
         detail = probe.ok("detail", path="/redacted", groups=["parameters"])
         assert_no_secrets(evidence, json.dumps(detail))
         evidence.write_json("redacted-detail.json", detail)
+
         out_of_scope = probe.call("detail", path="/outside/work", groups=["runtime"])
         require(not out_of_scope["ok"], "Detail escaped its authorized query scope")
         invalid = probe.ok(
@@ -105,4 +105,17 @@ def run(evidence, service):
         server_unknown_field_rejected=True,
         scope_escape_rejected=True,
         query_read_only=True,
+    )
+
+
+def check_public_parameters(nodes):
+    items = {
+        item["name"]: item
+        for item in nodes["/redacted"]["groups"]["parameters"]["user"]
+    }
+    require(
+        items["API_KEY"]["redacted"]
+        and items["API_KEY"].get("value") is None
+        and items["PUBLIC_VALUE"]["value"] == "visible-sample",
+        "Public parameter redaction is incorrect",
     )
