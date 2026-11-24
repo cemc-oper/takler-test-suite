@@ -12,16 +12,21 @@ from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 
 
+def build_flow(jobs):
+    flow = jobs.flow("pause")
+    flow.add_limit("work", 2)
+    for name, trigger in (
+        ("inflight", None),
+        ("held", None),
+        ("followup", "./inflight == complete and ./held == complete"),
+    ):
+        jobs.task(flow, name, trigger).add_in_limit("work")
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        flow = jobs.flow("pause")
-        flow.add_limit("work", 2)
-        for name, trigger in (
-            ("inflight", None),
-            ("held", None),
-            ("followup", "./inflight == complete and ./held == complete"),
-        ):
-            jobs.task(flow, name, trigger).add_in_limit("work")
+        flow = build_flow(jobs)
         up, held, down = "/pause/inflight", "/pause/held", "/pause/followup"
         jobs.load(flow, begin=False)
         service.client("suspend", held)
@@ -32,15 +37,19 @@ def run(evidence, service):
         require(initial[held]["summary"]["suspended"], "Node pause was lost at begin")
         jobs.hold("node-pause-blocks", {up: "active", held: "queued", down: "queued"})
         jobs.usage(initial, "/pause", [up])
+
         service.client("resume", held)
         resumed = jobs.phase(
             "node-resumed", {up: "active", held: "active", down: "queued"}
         )
         require(not resumed[held]["summary"]["suspended"], "Node remained suspended")
-        expected = {jobs.action(resumed, held, "success"): "success"}
+        held_key = jobs.action(resumed, held, "success")
+        expected = {held_key: "success"}
         jobs.phase("held-complete", {up: "active", held: "complete", down: "queued"})
+
         service.client("server-halt")
-        expected[jobs.action(initial, up, "success")] = "success"
+        up_key = jobs.action(initial, up, "success")
+        expected[up_key] = "success"
         stopped = jobs.phase(
             "halted-child-completed", {up: "complete", held: "complete", down: "queued"}
         )
@@ -60,21 +69,25 @@ def run(evidence, service):
         jobs.hold(
             "service-halt-blocks", {up: "complete", held: "complete", down: "queued"}
         )
-        status = json.loads(service.client("server-status").stdout)
+        response = service.client("server-status")
+        status = json.loads(response.stdout)
         evidence.write_json("halted-status.json", status)
         require(
             status["status"] == "halted" and status["halt_causes"] == ["manual"],
             "Child completion cleared the service halt",
         )
+
         service.client("server-resume")
         final_run = jobs.phase("service-resumed", {down: "active"})
-        expected[jobs.action(final_run, down, "success")] = "success"
+        down_key = jobs.action(final_run, down, "success")
+        expected[down_key] = "success"
         final = jobs.phase(
             "final", {up: "complete", held: "complete", down: "complete"}
         )
         jobs.usage(final, "/pause", [])
+        checks = jobs.finish(expected, capacity=2)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=2),
+            **checks,
             node_pause_verified=True,
             halted_child_accepted=True,
             halted_manual_run_rejected=True,

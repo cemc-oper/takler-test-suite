@@ -12,17 +12,26 @@ from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require, wait_for
 
 
+def target_minute(now):
+    return (now + timedelta(seconds=25)).replace(second=0, microsecond=0) + timedelta(
+        minutes=1
+    )
+
+
+def build_flow(jobs, target):
+    flow = jobs.flow("timed")
+    jobs.task(flow, "upstream")
+    task = jobs.task(flow, "gated", "./upstream == complete")
+    task.add_time(target.strftime("%H:%M"))
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
         zone = ZoneInfo("Asia/Shanghai")
         now = datetime.now(zone)
-        target = (now + timedelta(seconds=25)).replace(
-            second=0, microsecond=0
-        ) + timedelta(minutes=1)
-        flow = jobs.flow("timed")
-        jobs.task(flow, "upstream")
-        task = jobs.task(flow, "gated", "./upstream == complete")
-        task.add_time(target.strftime("%H:%M"))
+        target = target_minute(now)
+        flow = build_flow(jobs, target)
         up, gated = "/timed/upstream", "/timed/gated"
         evidence.write_json(
             "time-plan.json",
@@ -73,16 +82,17 @@ def run(evidence, service):
         )
         service.client("resume", up)
         upstream = jobs.phase("upstream-active", {up: "active", gated: "queued"})
-        expected = {jobs.action(upstream, up, "success"): "success"}
+        up_key = jobs.action(upstream, up, "success")
         active = jobs.phase("gated-active", {up: "complete", gated: "active"})
         started = datetime.fromisoformat(
             active[gated]["groups"]["runtime"]["started_at"]
         )
         require(started >= target, "Time-gated task started before its target")
-        expected[jobs.action(active, gated, "success")] = "success"
+        gated_key = jobs.action(active, gated, "success")
         jobs.phase("final", {up: "complete", gated: "complete"})
+        checks = jobs.finish({up_key: "success", gated_key: "success"}, capacity=1)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=1),
+            **checks,
             target=target.isoformat(),
             actual_started_at=started.isoformat(),
             delay_seconds=(started - target).total_seconds(),

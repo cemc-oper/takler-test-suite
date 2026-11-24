@@ -5,31 +5,41 @@
 且第三轮结束后不出现额外执行。
 """
 
-from pathlib import Path
-
 from takler.core import RepeatDate
 
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
+from takler_test_suite.paths import ASSETS
+
+
+def write_repeat_script(directory):
+    source = ASSETS / "controlled.takler"
+    script = directory / "repeat.takler"
+    script.write_text(
+        source.read_text().replace(
+            "{{ BODY }}",
+            "printf '%s\\n' '{{ RUN_DATE }}' > \"$TAKLER_ATTEMPT_ID.date\"",
+        )
+    )
+    return script
+
+
+def build_flow(jobs, script):
+    flow = jobs.flow("repeated")
+    daily = flow.add_container("daily")
+    daily.add_repeat(RepeatDate("RUN_DATE", 20260101, 20260103))
+    jobs.task(daily, "work", script=script)
+    return flow
 
 
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        source = Path(__file__).resolve().parents[4] / "assets/controlled.takler"
-        script = evidence.directory / "repeat.takler"
-        script.write_text(
-            source.read_text().replace(
-                "{{ BODY }}",
-                "printf '%s\\n' '{{ RUN_DATE }}' > \"$TAKLER_ATTEMPT_ID.date\"",
-            )
-        )
-        flow = jobs.flow("repeated")
-        daily = flow.add_container("daily")
-        daily.add_repeat(RepeatDate("RUN_DATE", 20260101, 20260103))
-        jobs.task(daily, "work", script=script)
+        script = write_repeat_script(evidence.directory)
+        flow = build_flow(jobs, script)
         path, owner = "/repeated/daily/work", "/repeated/daily"
         jobs.load(flow)
-        expected, attempts, values = {}, [], []
+        expected = {}
+        attempts, values, try_numbers = [], [], []
         for value in (20260101, 20260102, 20260103):
             nodes = jobs.phase(f"round-{value}-active", {path: "active"})
             runtime = nodes[path]["groups"]["runtime"]
@@ -37,13 +47,17 @@ def run(evidence, service):
             require(current == value, "Unexpected current RepeatDate value")
             attempt = runtime["attempt_id"]
             require(attempt not in attempts, "RepeatDate reused an attempt")
+            written_date = (jobs.data / f"{attempt}.date").read_text()
             require(
-                (jobs.data / f"{attempt}.date").read_text() == f"{value}\n",
+                written_date == f"{value}\n",
                 "Generated repeat variable differs from runtime",
             )
             attempts.append(attempt)
             values.append(current)
-            expected[jobs.action(nodes, path, "success")] = "success"
+            try_numbers.append(runtime["try_no"])
+            key = jobs.action(nodes, path, "success")
+            expected[key] = "success"
+
         final = jobs.phase(
             "final", {path: "complete", owner: "complete", "/repeated": "complete"}
         )
@@ -54,11 +68,12 @@ def run(evidence, service):
         jobs.hold(
             "repeat-exhausted-no-fourth-job", {path: "complete", owner: "complete"}
         )
+        checks = jobs.finish(expected, capacity=1)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=1),
+            **checks,
             repeat_kind="RepeatDate",
             values=values,
             attempts=attempts,
-            try_numbers=[1, 1, 1],
+            try_numbers=try_numbers,
             no_extra_round=True,
         )

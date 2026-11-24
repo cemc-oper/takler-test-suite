@@ -14,18 +14,24 @@ from takler_test_suite.harness.probe import Probe
 from takler_test_suite.harness.runtime import require
 
 
+def build_flow(jobs):
+    flow = jobs.flow("session")
+    jobs.task(flow, "producer")
+    jobs.task(flow, "downstream", "/session/producer == complete")
+    dormant = flow.add_container("dormant")
+    for index in range(2100):
+        dormant.add_task(f"item{index:04}")
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs, Probe(evidence, service) as probe:
-        flow = jobs.flow("session")
-        jobs.task(flow, "producer")
-        jobs.task(flow, "downstream", "/session/producer == complete")
-        dormant = flow.add_container("dormant")
-        for index in range(2100):
-            dormant.add_task(f"item{index:04}")
+        flow = build_flow(jobs)
         jobs.load(flow, begin=False)
         service.client("suspend", "/session/dormant")
         service.client("suspend", "/session/producer")
         service.client("begin", "session")
+
         first = probe.ok(
             "raw",
             document={
@@ -45,6 +51,7 @@ def run(evidence, service):
             and initial["revision"] == unchanged["revision"],
             "Unchanged since altered summary",
         )
+
         service.client("resume", "/session/producer")
         producer, downstream = "/session/producer", "/session/downstream"
         active = jobs.phase(
@@ -57,7 +64,7 @@ def run(evidence, service):
             == active[producer]["groups"]["runtime"]["attempt_id"],
             "Sparse update lost active identity",
         )
-        expected = {jobs.action(active, producer, "success"): "success"}
+        producer_key = jobs.action(active, producer, "success")
         active2 = jobs.phase(
             "downstream-active", {producer: "complete", downstream: "active"}
         )
@@ -67,9 +74,10 @@ def run(evidence, service):
             and delta2["nodes"][downstream]["status"] == "active",
             "Dependency transitions did not converge",
         )
-        expected[jobs.action(active2, downstream, "success")] = "success"
+        downstream_key = jobs.action(active2, downstream, "success")
         jobs.phase("jobs-complete", {producer: "complete", downstream: "complete"})
         converged = probe.ok("since")
+
         deadline = (
             datetime.fromisoformat(
                 first["expires_at"].replace("Z", "+00:00")
@@ -97,6 +105,7 @@ def run(evidence, service):
                 original_page_expires_at=first["expires_at"],
             )
             time.sleep(min(10, max(0, deadline - time.time())))
+
         expired = probe.ok(
             "raw",
             document={
@@ -116,20 +125,19 @@ def run(evidence, service):
             live["attempt_id"] == active[producer]["groups"]["runtime"]["attempt_id"],
             "Refreshed query lease lost attempt identity",
         )
+
         probe.ok("reconnect")
         reconnected = probe.ok("since")
         require(
             reconnected["nodes"] == converged["nodes"],
             "Reconnect lost convergence against the same service",
         )
+
         service.client("server-halt")
         replacement = jobs.flow("session")
         replacement.add_task("replacement")
-        service.client(
-            "replace",
-            "/session",
-            str(write_definition(evidence, replacement, "replacement.json")),
-        )
+        target = write_definition(evidence, replacement, "replacement.json")
+        service.client("replace", "/session", str(target))
         stale = probe.call("since")
         require(
             (not stale["ok"] and stale["code"] == "reset_required")
@@ -162,8 +170,11 @@ def run(evidence, service):
                 ).timestamp(),
             },
         )
+        checks = jobs.finish(
+            {producer_key: "success", downstream_key: "success"}, capacity=1
+        )
         evidence.record_checks(
-            **jobs.finish(expected, capacity=1),
+            **checks,
             unchanged_since=True,
             sparse_changes=True,
             page_expiry=True,

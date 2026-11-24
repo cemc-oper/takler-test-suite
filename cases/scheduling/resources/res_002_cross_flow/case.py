@@ -9,17 +9,22 @@ from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 
 
+def build_flows(jobs):
+    alpha, beta = jobs.flow("alpha"), jobs.flow("beta")
+    alpha.add_limit("work", 2)
+    for flow, name, trigger in (
+        (alpha, "success", None),
+        (alpha, "retry", "./success == complete"),
+        (beta, "failure", None),
+        (beta, "advance", "./failure == aborted"),
+    ):
+        jobs.task(flow, name, trigger).add_in_limit("work", node_path="/alpha")
+    return alpha, beta
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        alpha, beta = jobs.flow("alpha"), jobs.flow("beta")
-        alpha.add_limit("work", 2)
-        for flow, name, trigger in (
-            (alpha, "success", None),
-            (alpha, "retry", "./success == complete"),
-            (beta, "failure", None),
-            (beta, "advance", "./failure == aborted"),
-        ):
-            jobs.task(flow, name, trigger).add_in_limit("work", node_path="/alpha")
+        alpha, beta = build_flows(jobs)
         success, retry, failure, advance = (
             "/alpha/success",
             "/alpha/retry",
@@ -32,8 +37,10 @@ def run(evidence, service):
             {success: "active", failure: "active", retry: "queued", advance: "queued"},
         )
         jobs.usage(initial, "/alpha", [success, failure])
+
         service.client("server-halt")
-        expected = {jobs.action(initial, success, "success"): "success"}
+        success_key = jobs.action(initial, success, "success")
+        expected = {success_key: "success"}
         released = jobs.phase(
             "after-success", {success: "complete", failure: "active", retry: "queued"}
         )
@@ -43,8 +50,10 @@ def run(evidence, service):
             "retry-active", {failure: "active", retry: "active", advance: "queued"}
         )
         jobs.usage(retried, "/alpha", [failure, retry])
+
         service.client("server-halt")
-        expected[jobs.action(initial, failure, "failure")] = "failure"
+        failure_key = jobs.action(initial, failure, "failure")
+        expected[failure_key] = "failure"
         failed = jobs.phase(
             "after-failure", {failure: "aborted", retry: "active", advance: "queued"}
         )
@@ -57,6 +66,7 @@ def run(evidence, service):
         advanced = jobs.phase("advance-active", {retry: "active", advance: "active"})
         jobs.usage(advanced, "/alpha", [retry, advance])
         advance_attempt = advanced[advance]["groups"]["runtime"]["attempt_id"]
+
         service.client("server-halt")
         old_key = jobs.action(retried, retry, "quiet")
         expected[old_key] = "quiet"
@@ -86,8 +96,10 @@ def run(evidence, service):
             < jobs.intervals[new_key]["start_floor_ns"],
             "Old and new retry processes overlap",
         )
+
         for path in (retry, advance):
-            expected[jobs.action(restarted, path, "success")] = "success"
+            key = jobs.action(restarted, path, "success")
+            expected[key] = "success"
         final = jobs.phase(
             "final",
             {
@@ -98,8 +110,9 @@ def run(evidence, service):
             },
         )
         jobs.usage(final, "/alpha", [])
+        checks = jobs.finish(expected, capacity=2)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=2),
+            **checks,
             capacity=2,
             limit_final=0,
             release_paths=["success", "failure", "requeue"],

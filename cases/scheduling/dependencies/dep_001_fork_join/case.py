@@ -9,28 +9,33 @@ from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 
 
+def build_flow(jobs):
+    flow = jobs.flow("chain")
+    jobs.task(flow, "prepare", body="printf '3\\n' > seed.txt")
+    jobs.task(
+        flow,
+        "left",
+        "./prepare == complete",
+        "echo $(( $(cat seed.txt) * 2 )) > left.txt",
+    )
+    jobs.task(
+        flow,
+        "right",
+        "./prepare == complete",
+        "echo $(( $(cat seed.txt) * 4 )) > right.txt",
+    )
+    jobs.task(
+        flow,
+        "join",
+        "./left == complete and ./right == complete",
+        "awk '{sum += $1} END {print sum}' left.txt right.txt > summary.txt",
+    )
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        flow = jobs.flow("chain")
-        jobs.task(flow, "prepare", body="printf '3\\n' > seed.txt")
-        jobs.task(
-            flow,
-            "left",
-            "./prepare == complete",
-            "echo $(( $(cat seed.txt) * 2 )) > left.txt",
-        )
-        jobs.task(
-            flow,
-            "right",
-            "./prepare == complete",
-            "echo $(( $(cat seed.txt) * 4 )) > right.txt",
-        )
-        jobs.task(
-            flow,
-            "join",
-            "./left == complete and ./right == complete",
-            "awk '{sum += $1} END {print sum}' left.txt right.txt > summary.txt",
-        )
+        flow = build_flow(jobs)
         paths = {
             name: f"/chain/{name}" for name in ("prepare", "left", "right", "join")
         }
@@ -42,7 +47,8 @@ def run(evidence, service):
                 **{paths[name]: "queued" for name in ("left", "right", "join")},
             },
         )
-        expected = {jobs.action(initial, paths["prepare"], "success"): "success"}
+        prepare_key = jobs.action(initial, paths["prepare"], "success")
+
         parallel = jobs.phase(
             "branches-active",
             {
@@ -52,7 +58,7 @@ def run(evidence, service):
                 paths["join"]: "queued",
             },
         )
-        expected[jobs.action(parallel, paths["left"], "success")] = "success"
+        left_key = jobs.action(parallel, paths["left"], "success")
         jobs.phase(
             "left-complete",
             {
@@ -69,7 +75,8 @@ def run(evidence, service):
                 paths["join"]: "queued",
             },
         )
-        expected[jobs.action(parallel, paths["right"], "success")] = "success"
+
+        right_key = jobs.action(parallel, paths["right"], "success")
         joined = jobs.phase(
             "join-active",
             {
@@ -78,33 +85,29 @@ def run(evidence, service):
                 paths["join"]: "active",
             },
         )
-        expected[jobs.action(joined, paths["join"], "success")] = "success"
+        join_key = jobs.action(joined, paths["join"], "success")
         jobs.phase("final", {path: "complete" for path in paths.values()})
+        expected = dict.fromkeys(
+            (prepare_key, left_key, right_key, join_key), "success"
+        )
         checks = jobs.finish(expected, capacity=2)
-        intervals = {
-            path: jobs.intervals[
-                next(
-                    key
-                    for key in expected
-                    if key.startswith(path.removeprefix("/").replace("/", ".") + ".")
-                )
-            ]
-            for path in paths.values()
-        }
-        prep, left, right, join = (
-            intervals[paths[name]] for name in ("prepare", "left", "right", "join")
-        )
-        require(
-            prep["exit_upper_ns"]
-            < min(left["start_floor_ns"], right["start_floor_ns"]),
-            "Branch started before preparation exited",
-        )
-        require(
-            max(left["exit_upper_ns"], right["exit_upper_ns"]) < join["start_floor_ns"],
-            "Join started before both branches exited",
-        )
-        require(
-            (jobs.data / "summary.txt").read_text() == "18\n",
-            "Unexpected fork/join business result",
+        check_fork_join(
+            jobs.intervals[prepare_key],
+            jobs.intervals[left_key],
+            jobs.intervals[right_key],
+            jobs.intervals[join_key],
+            jobs.data / "summary.txt",
         )
         evidence.record_checks(**checks, summary=18, ordering_verified=True)
+
+
+def check_fork_join(prepare, left, right, join, summary_path):
+    require(
+        prepare["exit_upper_ns"] < min(left["start_floor_ns"], right["start_floor_ns"]),
+        "Branch started before preparation exited",
+    )
+    require(
+        max(left["exit_upper_ns"], right["exit_upper_ns"]) < join["start_floor_ns"],
+        "Join started before both branches exited",
+    )
+    require(summary_path.read_text() == "18\n", "Unexpected fork/join business result")

@@ -11,16 +11,21 @@ from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import require
 
 
+def build_flow(jobs):
+    flow = jobs.flow("outputs")
+    flow.add_limit("work", 1)
+    jobs.task(flow, "worker").add_in_limit("work")
+    return flow
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
-        flow = jobs.flow("outputs")
-        flow.add_limit("work", 1)
-        jobs.task(flow, "worker").add_in_limit("work")
+        flow = build_flow(jobs)
         worker = "/outputs/worker"
         jobs.load(flow)
         old = jobs.phase("old-active", {worker: "active"})
         service.client("server-halt")
-        expected = {jobs.action(old, worker, "quiet"): "quiet"}
+        old_key = jobs.action(old, worker, "quiet")
         service.client("requeue", worker)
         service.client("server-resume")
         current = jobs.phase("new-active", {worker: "active"})
@@ -33,33 +38,17 @@ def run(evidence, service):
             and old_ref["path"] != new_ref["path"],
             "Output reference was reused across attempts",
         )
-        expected[jobs.action(current, worker, "success")] = "success"
+        new_key = jobs.action(current, worker, "success")
         final = jobs.phase("final", {worker: "complete"})
         require(
             final[worker]["groups"]["artifacts"]["jobout_ref"] == new_ref,
             "Current task points to an old attempt output",
         )
-        old_text, new_text = (
-            Path(old_ref["path"]).read_text(),
-            Path(new_ref["path"]).read_text(),
+        old_text, new_text = read_attempt_outputs(
+            old_ref, new_ref, new_runtime["attempt_id"]
         )
-        require(
-            "SCN05_QUIET /outputs/worker" in old_text
-            and "SCN05_OK /outputs/worker " + new_runtime["attempt_id"] in new_text,
-            "Local output contents do not match their observed attempts",
-        )
-        path = Path(new_ref["path"])
-        moved = path.with_suffix(path.suffix + ".temporarily-missing")
-        path.rename(moved)
-        try:
-            try:
-                path.read_text()
-            except FileNotFoundError:
-                missing = "FileNotFoundError"
-            else:
-                require(False, "Missing local output was treated as an empty success")
-        finally:
-            moved.rename(path)
+        missing = check_missing_output(Path(new_ref["path"]))
+
         invalid = service.client(
             "snapshot", "--scope", "/outputs/absent", allow_failure=True
         )
@@ -85,11 +74,36 @@ def run(evidence, service):
                 "remote_file_api": "not claimed",
             },
         )
+        checks = jobs.finish({old_key: "quiet", new_key: "success"}, capacity=1)
         evidence.record_checks(
-            **jobs.finish(expected, capacity=1),
+            **checks,
             attempt_specific_references=True,
             actual_local_output_read=True,
             missing_file_error=missing,
             invalid_scope_rejected=True,
             remote_file_api="not claimed",
         )
+
+
+def read_attempt_outputs(old_ref, new_ref, new_attempt):
+    old_text = Path(old_ref["path"]).read_text()
+    new_text = Path(new_ref["path"]).read_text()
+    require(
+        "SCN05_QUIET /outputs/worker" in old_text
+        and "SCN05_OK /outputs/worker " + new_attempt in new_text,
+        "Local output contents do not match their observed attempts",
+    )
+    return old_text, new_text
+
+
+def check_missing_output(path):
+    moved = path.with_suffix(path.suffix + ".temporarily-missing")
+    path.rename(moved)
+    try:
+        path.read_text()
+    except FileNotFoundError:
+        return "FileNotFoundError"
+    else:
+        require(False, "Missing local output was treated as an empty success")
+    finally:
+        moved.rename(path)
