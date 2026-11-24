@@ -213,65 +213,21 @@ def steady_refreshes(workload, group, cfg):
 
 
 def run(evidence, service):
-    full_tree = service.monitor_config["tree_kind"] == "operations_headroom"
+    cfg = service.monitor_config
+    full_tree = cfg["tree_kind"] == "operations_headroom"
     scope = "/" if full_tree else "/monitor"
-    marker = "/monitor/marker"
-    timeout = service.capacity["rpc_timeout_seconds"]
     with monitor_workload.MonitorWorkload(evidence, service) as workload:
         with ExitStack() as opening:
-            windows = []
-            readers = []
-            mode = service.monitor_config["headless_mode"]
-            for index, secret in enumerate(service.monitor_secrets):
-                args = service.port, secret, scope, marker, timeout
-                if index == 0:
-                    window = TuiWindow(*args, evidence=evidence)
-                elif mode == "process":
-                    window = HeadlessProcessWindow(
-                        *args, evidence=evidence, index=index
-                    )
-                else:
-                    window = HeadlessWindow(*args)
-                opening.callback(window.close)
-                windows.append(window)
-                pid = (
-                    os.getpid()
-                    if isinstance(window, HeadlessWindow)
-                    else window.process.pid
-                )
-                start_ticks = process_identity(pid)
-                require(start_ticks is not None, f"Window {index} exited before ready")
-                readers.append(
-                    dict(
-                        window=index,
-                        role="tui" if index == 0 else "headless",
-                        credential_file=secret.name,
-                        pid=pid,
-                        start_ticks=start_ticks,
-                    )
-                )
-            evidence.record(
-                "monitor_reader_layout",
-                headless_mode=mode,
-                runner_pid=os.getpid(),
-                server_pid=service.process.pid,
-                windows=readers,
-            )
-            if mode == "process":
-                pids = {reader["pid"] for reader in readers}
-                require(
-                    len(pids) == len(readers) and os.getpid() not in pids,
-                    "Each process-mode reader needs its own client process",
-                )
+            windows, readers = create_windows(evidence, service, opening, scope)
             group = MonitorGroup(evidence, windows, workload.check)
             with group:
                 opening.pop_all()  # The group now owns all readers.
                 cold_qualified = None
-                if service.monitor_config.get("checkpoint_cold_open"):
+                if cfg.get("checkpoint_cold_open"):
                     opened, cold_qualified = checkpoint_cold_open(workload, group)
                 else:
                     opened = group.wave("cold-open", "open", False)
-                counts = tree_counts(service.monitor_config)
+                counts = tree_counts(cfg)
                 expected = counts["nodes"] if full_tree else counts["nodes"] - 1
                 require(
                     all(row["nodes"] == expected for row in opened),
@@ -281,25 +237,9 @@ def run(evidence, service):
                     evidence, service.port, readers, "open"
                 )
                 record_inventory(evidence, windows, opened, counts, full_tree)
-                group.wave("unchanged", "refresh", False)
-                workload.report_meter()
-                ack = workload.set_marker(True)
-                group.wave("synchronous-change", "refresh", True, receipt_ns=ack)
-                group.wave(
-                    "scope-denial",
-                    "fault",
-                    True,
-                    indices=[1],
-                    expected_failure=(1, "permission_denied"),
-                )
-                ack = workload.set_marker(False)
-                group.wave(
-                    "staggered-change",
-                    "refresh",
-                    False,
-                    stagger_seconds=0.1,
-                    receipt_ns=ack,
-                )
+
+                refresh_windows(workload, group)
+
                 group.wave("disconnect", "disconnect", False)
                 ack = workload.set_marker(True)
                 group.wave("catch-up", "reconnect", True, receipt_ns=ack)
@@ -310,25 +250,94 @@ def run(evidence, service):
                     initial_sockets.isdisjoint(new_sockets),
                     "An original socket was still in use after reconnect",
                 )
-                steady_refreshes(workload, group, service.monitor_config)
-                waves = service.monitor_config.get("checkpoint_sync_waves", 0)
-                sync = checkpoint_refreshes(workload, group, waves) if waves else None
-                slow = (
-                    slow_reader_refresh(workload, group)
-                    if service.monitor_config.get("slow_reader")
-                    else None
-                )
+                steady_refreshes(workload, group, cfg)
+                optional = run_optional_checks(workload, group, cfg)
                 checks = workload.finish(group.rows)
                 if cold_qualified is not None:
                     checks["checkpoint_cold_open"] = {"qualified": cold_qualified}
-                if sync:
-                    checks["checkpoint_sync"] = sync
-                if slow:
-                    checks["slow_reader"] = slow
-        if service.monitor_config.get("scope_rebuild"):
+                checks.update(optional)
+        if cfg.get("scope_rebuild"):
             checks["scope_rebuild"] = verify_scope_rebuild(workload)
         evidence.record_checks(windows=len(windows), **checks)
         require(
             cold_qualified is not False,
             "Cold open missed the checkpoint interval; see checkpoint-cold-open.json",
         )
+
+
+def create_windows(evidence, service, opening, scope):
+    marker = "/monitor/marker"
+    timeout = service.capacity["rpc_timeout_seconds"]
+    windows = []
+    readers = []
+    mode = service.monitor_config["headless_mode"]
+    for index, secret in enumerate(service.monitor_secrets):
+        args = service.port, secret, scope, marker, timeout
+        if index == 0:
+            window = TuiWindow(*args, evidence=evidence)
+        elif mode == "process":
+            window = HeadlessProcessWindow(*args, evidence=evidence, index=index)
+        else:
+            window = HeadlessWindow(*args)
+        opening.callback(window.close)
+        windows.append(window)
+        pid = os.getpid() if isinstance(window, HeadlessWindow) else window.process.pid
+        start_ticks = process_identity(pid)
+        require(start_ticks is not None, f"Window {index} exited before ready")
+        readers.append(
+            dict(
+                window=index,
+                role="tui" if index == 0 else "headless",
+                credential_file=secret.name,
+                pid=pid,
+                start_ticks=start_ticks,
+            )
+        )
+    evidence.record(
+        "monitor_reader_layout",
+        headless_mode=mode,
+        runner_pid=os.getpid(),
+        server_pid=service.process.pid,
+        windows=readers,
+    )
+    if mode == "process":
+        pids = {reader["pid"] for reader in readers}
+        require(
+            len(pids) == len(readers) and os.getpid() not in pids,
+            "Each process-mode reader needs its own client process",
+        )
+    return windows, readers
+
+
+def refresh_windows(workload, group):
+    group.wave("unchanged", "refresh", False)
+    workload.report_meter()
+    ack = workload.set_marker(True)
+    group.wave("synchronous-change", "refresh", True, receipt_ns=ack)
+    group.wave(
+        "scope-denial",
+        "fault",
+        True,
+        indices=[1],
+        expected_failure=(1, "permission_denied"),
+    )
+    ack = workload.set_marker(False)
+    group.wave(
+        "staggered-change",
+        "refresh",
+        False,
+        stagger_seconds=0.1,
+        receipt_ns=ack,
+    )
+
+
+def run_optional_checks(workload, group, cfg):
+    waves = cfg.get("checkpoint_sync_waves", 0)
+    sync = checkpoint_refreshes(workload, group, waves) if waves else None
+    slow = slow_reader_refresh(workload, group) if cfg.get("slow_reader") else None
+    checks = {}
+    if sync:
+        checks["checkpoint_sync"] = sync
+    if slow:
+        checks["slow_reader"] = slow
+    return checks

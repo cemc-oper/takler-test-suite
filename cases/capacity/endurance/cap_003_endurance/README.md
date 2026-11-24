@@ -13,6 +13,8 @@
 3. 在稳态首尾窗口对 RSS、文件描述符和线程取中位数，计算增长及每小时 RSS 斜率。
 4. 负载结束后进入 settle 观察，再次查询摘要，确认服务仍可读取且资源增长不超过冻结门槛。
 
+慢读取消、收尾后再查询和资源趋势判据见[共享负载实现 `capacity_load.py`](../../../../src/takler_test_suite/harness/capacity_load.py)。
+
 ## 关键证据
 
 - `capacity-config.json`、`rounds.jsonl`、`resources.jsonl`、`resource-summary.json` 保存输入、推进和资源序列。

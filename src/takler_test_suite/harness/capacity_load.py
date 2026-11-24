@@ -102,15 +102,13 @@ def mixed(evidence, service, *, endurance=False):
         Commands(service) as commands,
         Jobs(evidence, service, scope="/load") as jobs,
     ):
-        backdrop = Flow("backdrop")
-        for index in range(cfg["mixed"]["backdrop_tasks"]):
-            backdrop.add_task(f"item{index:05}").add_parameter(
-                "PAYLOAD", "x" * cfg["large"]["parameter_bytes"]
-            )
-        commands.call(
-            "load", str(write_definition(evidence, backdrop, "backdrop.json"))
+        backdrop = build_backdrop(
+            cfg["mixed"]["backdrop_tasks"], cfg["large"]["parameter_bytes"]
         )
+        target = write_definition(evidence, backdrop, "backdrop.json")
+        commands.call("load", str(target))
         expected_nodes = cfg["mixed"]["backdrop_tasks"] + count + 3
+        paths = [f"/load/worker{number}" for number in range(count)]
 
         def reader(index):
             try:
@@ -126,20 +124,13 @@ def mixed(evidence, service, *, endurance=False):
                             if done.is_set():
                                 break
                             start = time.monotonic()
-                            row = query.read("summary" if index == 0 else "full")
+                            mode = "summary" if index == 0 else "full"
+                            row = query.read(mode)
                             query_rows.append(row)
-                            require(
-                                row["nodes"] == expected_nodes,
-                                "Concurrent reader omitted tree nodes",
-                            )
-                            limit = cfg["large"][
-                                "summary_deadline_seconds"
-                                if index == 0
-                                else "full_deadline_seconds"
-                            ]
-                            require(
-                                row["elapsed_s"] <= limit,
-                                "Concurrent query exceeded frozen deadline",
+                            check_reader_result(
+                                row,
+                                expected_nodes,
+                                cfg["large"][f"{mode}_deadline_seconds"],
                             )
                             done.wait(
                                 max(
@@ -172,18 +163,7 @@ def mixed(evidence, service, *, endurance=False):
                         if endurance
                         else "mixed"
                     )
-                    flow = jobs.flow("load")
-                    flow.add_limit("work", count)
-                    paths = []
-                    for number in range(count):
-                        task = jobs.task(
-                            flow,
-                            f"worker{number}",
-                            body=f'total=0; for ((i=0;i<1000;i++)); do total=$((total+i)); done\nprintf "round={index} total=%s\\n" "$total" > "result-{index}-worker{number}-$TAKLER_ATTEMPT_ID"',
-                        )
-                        task.add_meter("step", min_value=0, max_value=100)
-                        task.add_in_limit("work")
-                        paths.append(f"/load/worker{number}")
+                    flow = build_job_wave(jobs, index, count)
                     target = write_definition(evidence, flow, f"round-{index:04}.json")
                     if index:
                         commands.call("replace", "/load", str(target))
@@ -196,43 +176,9 @@ def mixed(evidence, service, *, endurance=False):
                         ]
                         for thread in threads:
                             thread.start()
-                    active = jobs.phase(
-                        f"round-{index:04}-active", {p: "active" for p in paths}
+                    active = run_job_wave(
+                        jobs, index, paths, cfg["mixed"]["meters_per_job"], expected
                     )
-                    jobs.usage(active, "/load", paths)
-                    for path in paths:
-                        runtime = active[path]["groups"]["runtime"]
-                        file = (
-                            jobs.data
-                            / f"result-{index}-{path.rsplit('/', 1)[1]}-{runtime['attempt_id']}"
-                        )
-                        require(
-                            file.read_text() == f"round={index} total=499500\n",
-                            "Real job business result differs",
-                        )
-                        for value in range(1, cfg["mixed"]["meters_per_job"] + 1):
-                            jobs.action(
-                                active,
-                                path,
-                                f"meter:{100 * value // cfg['mixed']['meters_per_job']}",
-                            )
-                    reported = jobs.phase(
-                        f"round-{index:04}-reported", {p: "active" for p in paths}
-                    )
-                    require(
-                        all(
-                            reported[p]["groups"]["runtime"]["meter_values"]
-                            == {"step": 100}
-                            for p in paths
-                        ),
-                        "Actual child meter reports were lost",
-                    )
-                    for path in paths:
-                        expected[jobs.action(active, path, "success")] = "success"
-                    finished = jobs.phase(
-                        f"round-{index:04}-complete", {p: "complete" for p in paths}
-                    )
-                    jobs.usage(finished, "/load", [])
                     status = commands.status()
                     require(
                         status["status"] == "running" and not status["halt_causes"],
@@ -293,59 +239,15 @@ def mixed(evidence, service, *, endurance=False):
             with Queries(evidence, service, resources, "after-settle") as query:
                 query_rows.append(query.read("summary"))
             wait_until(time.monotonic() + 2 * cfg["sample_seconds"], resources)
-        measured = analysis(evidence, resources, query_rows)
-        require(
-            measured["summary"]["end_to_end"]["count"] > 0
-            and measured["full"]["end_to_end"]["count"] > 0,
-            "Missing concurrent client measurements",
-        )
-        require(resources.windows, "No external checkpoint publication was observed")
+        measured = check_mixed_queries(evidence, resources, query_rows)
         trend = {}
         if endurance:
-            stable = [s for s in resources.samples if s["phase"] == "steady"]
-            # Use medians of first/last ten-minute windows to reduce job/CP spikes.
-            window = min(
-                600e9, max(1, duration - cfg["endurance"]["warmup_seconds"]) * 1e9 / 3
-            )
-            first = [s for s in stable if s["mono_ns"] <= stable[0]["mono_ns"] + window]
-            last = [s for s in stable if s["mono_ns"] >= stable[-1]["mono_ns"] - window]
-            hours = (
-                statistics.median(s["mono_ns"] for s in last)
-                - statistics.median(s["mono_ns"] for s in first)
-            ) / 3.6e12
-            require(hours > 0, "Not enough steady samples for trend")
-            for field in ("rss_bytes", "fds", "threads"):
-                before, after = [
-                    statistics.median(s[field] for s in group)
-                    for group in (first, last)
-                ]
-                trend[field] = {
-                    "first_median": before,
-                    "last_median": after,
-                    "growth": after - before,
-                    "per_hour": (after - before) / hours,
-                }
-            require(
-                trend["rss_bytes"]["per_hour"]
-                <= cfg["endurance"]["max_rss_slope_bytes_per_hour"],
-                "RSS growth exceeded frozen steady trend gate",
-            )
-            require(
-                trend["fds"]["growth"] <= cfg["endurance"]["max_fd_growth"]
-                and trend["threads"]["growth"] <= cfg["endurance"]["max_thread_growth"],
-                "FD/thread growth exceeded frozen gate",
-            )
-            evidence.write_json(
-                "endurance-trend.json",
-                {
-                    "steady_window_hours": hours,
-                    "trend": trend,
-                    "sample_counts": [len(first), len(last)],
-                    "requested_seconds": duration,
-                    "actual_workload_seconds": elapsed,
-                    "start_ns": start_ns,
-                    "settle_seconds": cfg["endurance"]["settle_seconds"],
-                },
+            trend = record_endurance_trend(
+                evidence,
+                resources.samples,
+                cfg["endurance"],
+                elapsed=elapsed,
+                start_ns=start_ns,
             )
         evidence.record_checks(
             **checks,
@@ -360,3 +262,130 @@ def mixed(evidence, service, *, endurance=False):
             periodic_checkpoint_publications=len(resources.windows),
             trend=trend,
         )
+
+
+def build_backdrop(tasks, parameter_bytes):
+    backdrop = Flow("backdrop")
+    for index in range(tasks):
+        backdrop.add_task(f"item{index:05}").add_parameter(
+            "PAYLOAD", "x" * parameter_bytes
+        )
+    return backdrop
+
+
+def build_job_wave(jobs, index, count):
+    flow = jobs.flow("load")
+    flow.add_limit("work", count)
+    for number in range(count):
+        task = jobs.task(
+            flow,
+            f"worker{number}",
+            body=f'total=0; for ((i=0;i<1000;i++)); do total=$((total+i)); done\nprintf "round={index} total=%s\\n" "$total" > "result-{index}-worker{number}-$TAKLER_ATTEMPT_ID"',
+        )
+        task.add_meter("step", min_value=0, max_value=100)
+        task.add_in_limit("work")
+    return flow
+
+
+def run_job_wave(jobs, index, paths, meters_per_job, expected):
+    active = jobs.phase(f"round-{index:04}-active", {p: "active" for p in paths})
+    jobs.usage(active, "/load", paths)
+    for path in paths:
+        runtime = active[path]["groups"]["runtime"]
+        file = (
+            jobs.data
+            / f"result-{index}-{path.rsplit('/', 1)[1]}-{runtime['attempt_id']}"
+        )
+        require(
+            file.read_text() == f"round={index} total=499500\n",
+            "Real job business result differs",
+        )
+        for value in range(1, meters_per_job + 1):
+            jobs.action(
+                active,
+                path,
+                f"meter:{100 * value // meters_per_job}",
+            )
+    reported = jobs.phase(f"round-{index:04}-reported", {p: "active" for p in paths})
+    require(
+        all(
+            reported[p]["groups"]["runtime"]["meter_values"] == {"step": 100}
+            for p in paths
+        ),
+        "Actual child meter reports were lost",
+    )
+    for path in paths:
+        key = jobs.action(active, path, "success")
+        expected[key] = "success"
+    finished = jobs.phase(f"round-{index:04}-complete", {p: "complete" for p in paths})
+    jobs.usage(finished, "/load", [])
+    return active
+
+
+def check_reader_result(row, expected_nodes, limit):
+    require(
+        row["nodes"] == expected_nodes,
+        "Concurrent reader omitted tree nodes",
+    )
+    require(
+        row["elapsed_s"] <= limit,
+        "Concurrent query exceeded frozen deadline",
+    )
+
+
+def check_mixed_queries(evidence, resources, rows):
+    measured = analysis(evidence, resources, rows)
+    require(
+        measured["summary"]["end_to_end"]["count"] > 0
+        and measured["full"]["end_to_end"]["count"] > 0,
+        "Missing concurrent client measurements",
+    )
+    require(resources.windows, "No external checkpoint publication was observed")
+    return measured
+
+
+def record_endurance_trend(evidence, samples, settings, *, elapsed, start_ns):
+    duration = settings["duration_seconds"]
+    trend = {}
+    stable = [s for s in samples if s["phase"] == "steady"]
+    # Use medians of first/last ten-minute windows to reduce job/CP spikes.
+    window = min(600e9, max(1, duration - settings["warmup_seconds"]) * 1e9 / 3)
+    first = [s for s in stable if s["mono_ns"] <= stable[0]["mono_ns"] + window]
+    last = [s for s in stable if s["mono_ns"] >= stable[-1]["mono_ns"] - window]
+    hours = (
+        statistics.median(s["mono_ns"] for s in last)
+        - statistics.median(s["mono_ns"] for s in first)
+    ) / 3.6e12
+    require(hours > 0, "Not enough steady samples for trend")
+    for field in ("rss_bytes", "fds", "threads"):
+        before, after = [
+            statistics.median(s[field] for s in group) for group in (first, last)
+        ]
+        trend[field] = {
+            "first_median": before,
+            "last_median": after,
+            "growth": after - before,
+            "per_hour": (after - before) / hours,
+        }
+    require(
+        trend["rss_bytes"]["per_hour"] <= settings["max_rss_slope_bytes_per_hour"],
+        "RSS growth exceeded frozen steady trend gate",
+    )
+    require(
+        trend["fds"]["growth"] <= settings["max_fd_growth"]
+        and trend["threads"]["growth"] <= settings["max_thread_growth"],
+        "FD/thread growth exceeded frozen gate",
+    )
+    evidence.write_json(
+        "endurance-trend.json",
+        {
+            "steady_window_hours": hours,
+            "trend": trend,
+            "sample_counts": [len(first), len(last)],
+            "requested_seconds": duration,
+            "actual_workload_seconds": elapsed,
+            "start_ns": start_ns,
+            "settle_seconds": settings["settle_seconds"],
+        },
+    )
+    return trend

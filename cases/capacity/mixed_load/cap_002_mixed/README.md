@@ -13,6 +13,8 @@
 3. 检查每轮 attempt 唯一、作业推进达到门槛、两类读者持续取得结果，并观察外部 checkpoint 发布。
 4. 停止负载后让作业和读者正常收尾，汇总查询延迟、RPC 字节数和保存重叠样本。
 
+作业波次、并行读者和查询判据见[共享负载实现 `capacity_load.py`](../../../../src/takler_test_suite/harness/capacity_load.py)。
+
 ## 关键证据
 
 - `rounds.jsonl` 记录各作业轮次、attempt 和 checkpoint 推进。
