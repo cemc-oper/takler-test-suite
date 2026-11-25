@@ -23,6 +23,12 @@ uv run run.py run EXE-001 --profile local
 
 首次执行 `uv run` 时，uv 会创建套件自己的 `.venv` 并安装默认的 `scenarios` 依赖组。`local` 默认使用 Python CLI 和 gRPC。查看命令输出中的 `RUN_DIR`，打开该目录下的 `report.json` 获取结果与清理状态。如何按 `RUN_ID` 查询报告及批量运行用例，见[运行指南](docs/source/quickstart.md)。
 
+也可以直接运行用例文件。运行器会按 catalog 选用该用例的 profile 并生成报告。
+
+```bash
+uv run --locked python cases/definition/structure/def_001_flow_tree/case.py
+```
+
 ## 文档
 
 - [环境准备](docs/source/baseline.md)

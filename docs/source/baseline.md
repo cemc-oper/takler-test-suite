@@ -10,7 +10,7 @@ repo/
 └── takler-test-suite/
 ```
 
-在套件仓库根目录执行 `uv run` 时，uv 会同步套件自己的 `.venv`，安装默认的 `scenarios` 依赖组，包括从 `../takler` 以可编辑方式安装的 Takler 及其 HTTP 和 TUI extra。普通 Python 源码修改会在下次运行用例时生效。
+在套件仓库根目录执行 `uv run` 时，uv 会同步套件自己的 `.venv`，以可编辑方式安装套件和 `../takler`，并安装默认的 `scenarios` 依赖组，包括 Takler 的 HTTP 和 TUI extra。普通 Python 源码修改会在下次运行用例时生效。
 
 如果需要提前同步环境，或使用文档中通过 `TAKLER_PYTHON` 直接调用解释器的示例，在套件仓库根目录执行以下命令。
 

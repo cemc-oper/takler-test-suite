@@ -102,3 +102,9 @@ def check_missing_config(response, client_kind, missing_path):
         )
         return {"category": "missing_connect_config", "exit_code": 1}
     return rejected(response, "FileNotFoundError", 3)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

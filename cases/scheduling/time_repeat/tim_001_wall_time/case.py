@@ -100,3 +100,9 @@ def run(evidence, service):
             trigger_verified=True,
             wall_clock_unmodified=True,
         )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

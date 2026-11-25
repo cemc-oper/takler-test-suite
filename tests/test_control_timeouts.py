@@ -6,12 +6,12 @@ from unittest.mock import Mock
 
 import pytest
 
-import run as runner
+from takler_test_suite.harness import runner
 from takler_test_suite.harness.catalog import load_catalog
 from takler_test_suite.harness.jobs import Jobs
 from takler_test_suite.harness.runtime import Evidence, LocalService
+from takler_test_suite.paths import ROOT
 
-ROOT = Path(runner.__file__).parent
 VARIABLES = (
     "SCENARIO_CHILD_TIMEOUT_SECONDS",
     "SCENARIO_JOB_TIMEOUT_SECONDS",

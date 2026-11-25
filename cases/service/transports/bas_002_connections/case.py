@@ -39,3 +39,9 @@ def run(evidence, service):
         after_stop=lost_result,
         retry_window=0,
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -118,3 +118,9 @@ def run(evidence, service):
             forced_without_attempt=manual,
             limit_final=0,
         )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

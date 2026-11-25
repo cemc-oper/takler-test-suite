@@ -129,3 +129,9 @@ def run(evidence):
         else:
             require(False, f"{label}: invalid definition was accepted")
     evidence.record_checks(rejected=len(results), diagnostics=results)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

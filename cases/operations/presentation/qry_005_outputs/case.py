@@ -107,3 +107,9 @@ def check_missing_output(path):
         require(False, "Missing local output was treated as an empty success")
     finally:
         moved.rename(path)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

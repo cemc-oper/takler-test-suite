@@ -120,3 +120,9 @@ def run(evidence, service):
             new_attempt=new_key.rsplit(".", 1)[1],
             unrelated_attempt_preserved=True,
         )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

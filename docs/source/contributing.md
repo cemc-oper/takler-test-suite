@@ -15,6 +15,15 @@
 5. 记录用于判定结果的公开状态、业务输出和清理结果。使用 `evidence.record_checks()` 保存关键判据。场景专用脚本与模板可以放在用例目录中，跨用例共享的资产放在 `assets/`。
 6. 执行目录校验、用例文档契约测试和新增用例。用例总览、分类索引及参考页在 Sphinx 构建时自动生成，不再手工编辑用例表格。共享运行设施的行为变更应在 `tests/` 添加回归测试，提交前按[检查清单](#提交前检查清单)验证。
 
+在每个 `case.py` 末尾加入以下入口，支持在套件的 uv 环境中直接运行。
+
+```python
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))
+```
+
 在同一个 `case.py` 中集中编写流程定义。按实际发生顺序在 `run()` 中写出加载、上报、查询和等待等操作。把已取得的对象、快照或输出传给检查函数，在同一次采样上核对相关判据。简短的 `require()` 可以紧跟在操作之后。阶段证据在观察时保存，最终判据用 `evidence.record_checks()` 记录。
 
 - `build_bunch()` 用公开 API 创建流程树，并保留构建时返回的节点和属性对象。`check_bunch()` 核对查找结果的对象身份、父子顺序、资源引用和初始状态。[DEF-001 源码](../../cases/definition/structure/def_001_flow_tree/case.py)

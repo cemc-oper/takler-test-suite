@@ -235,3 +235,9 @@ def hold_recovery(jobs, reference, states):
         samples=samples,
         original_external_job_present=True,
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -60,3 +60,9 @@ def run(evidence, service):
         jobs.usage(final, "/limited", [])
         checks = jobs.finish(expected, capacity=2)
         evidence.record_checks(**checks, capacity=2, limit_final=0, waves=2)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

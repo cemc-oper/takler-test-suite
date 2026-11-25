@@ -139,3 +139,9 @@ def check_preview(flow, task, command, job, output, sentinel):
         and task.try_no == 0,
         "Preview allocated runtime identity",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

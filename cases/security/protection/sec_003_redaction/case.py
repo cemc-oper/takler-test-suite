@@ -119,3 +119,9 @@ def check_public_parameters(nodes):
         and items["PUBLIC_VALUE"]["value"] == "visible-sample",
         "Public parameter redaction is incorrect",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

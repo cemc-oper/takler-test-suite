@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "takler-test-suite"
 version = "0.1.0"
@@ -28,12 +32,14 @@ docs = [
 ]
 
 [tool.uv]
-package = false
 default-groups = ["scenarios"]
 
 [tool.uv.sources]
 takler = { path = "../takler", editable = true }
 takflow = { git = "https://github.com/cemc-oper/takflow.git", rev = "1e108ecdfa9e7d2627a43f574585318b8f71cf46" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

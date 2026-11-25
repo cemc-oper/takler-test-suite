@@ -1,6 +1,6 @@
 # 命令行与退出码
 
-`run.py` 是用例目录和单次运行的统一入口。除特别说明外，本页命令都从套件仓库根目录执行。`validate` 和 `list` 可直接使用系统 Python；运行用例时使用 `uv run`，或直接调用[所选待测环境](baseline.md#选择待测版本)的 Python。
+`run.py` 支持用例目录查询和按编号运行。在套件的 uv 环境中也可以直接执行 `case.py`。除特别说明外，本页命令都从套件仓库根目录执行。`validate` 和 `list` 可直接使用系统 Python。要在[另一待测环境](baseline.md#选择待测版本)中运行用例，可以用该环境的 Python 调用 `run.py`。
 
 ## 全局参数
 
@@ -84,6 +84,17 @@ uv run run.py run BAS-003 --profile local --client go --transport http
 ```
 
 运行器接受上述选项并不意味着所有用例都适用于每一种组合。具体依赖见[环境准备](baseline.md)和[环境与配置参考](configuration.md)。
+
+### 直接运行用例文件
+
+```bash
+uv run --locked python cases/definition/structure/def_001_flow_tree/case.py
+uv run --locked python cases/execution/submission/exe_001_local_shell/case.py
+```
+
+直接运行会使用 catalog 中登记的 profile，生成同样的 `RUN_ID`、`RUN_DIR` 和报告。可在文件路径后传入 `--runs-dir` 或 `--help`，在线用例也支持 `--client` 和 `--transport`。需要额外依赖组或外部程序的用例仍须满足其[环境要求](baseline.md#在线用例的系统要求)。
+
+在 IDE 中，先执行 `uv sync --locked`，再选用套件的 `.venv/bin/python` 运行当前 `case.py`。
 
 ## 客户端与传输组合
 

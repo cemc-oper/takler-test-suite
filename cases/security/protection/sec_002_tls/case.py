@@ -56,3 +56,9 @@ def tls_samples(service, name_from_url):
         ("wrong-name", wrong_name, address),
         ("plaintext", without_config(service), None),
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

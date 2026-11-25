@@ -182,3 +182,9 @@ def run(evidence, service):
             reconnect_same_service=True,
             replacement_reset_and_deletions=True,
         )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

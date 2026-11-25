@@ -118,3 +118,9 @@ def run(evidence, service):
         summary_fixed_sample=True,
         detail_live_sample=True,
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

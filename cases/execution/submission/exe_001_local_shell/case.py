@@ -164,3 +164,9 @@ def check_checkpoint(saved, mode, attempt):
         and stored[TASK]["attempt_id"] == attempt,
         "Final checkpoint does not match completed runtime",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

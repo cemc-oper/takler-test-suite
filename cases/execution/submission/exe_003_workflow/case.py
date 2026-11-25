@@ -306,3 +306,9 @@ def check_business_timeline(evidence, final, paths):
         "Merge submitted before both branches completed",
     )
     evidence.write_json("business-timeline.json", times)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -132,3 +132,9 @@ def write_checkpoint_pair(directory, primary_bytes, backup_bytes):
     primary.write_bytes(primary_bytes)
     backup.write_bytes(backup_bytes)
     return primary, backup
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

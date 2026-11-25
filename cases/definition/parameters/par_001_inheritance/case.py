@@ -84,3 +84,9 @@ def check_merged_parameters(inherited, override):
         and override.find_parent_parameter("MISSING") is None,
         "Wrong merged values, null shadowing or missing lookup",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

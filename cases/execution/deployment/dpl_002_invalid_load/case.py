@@ -78,3 +78,9 @@ def invalid_samples(document):
         ("unknown_version", {**document, "schema_version": 99}, "invalid_request"),
         ("broken_json", b'{"kind":', "invalid_request"),
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

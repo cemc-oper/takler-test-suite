@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-import run as runner
+from takler_test_suite.harness import runner
 from takler_test_suite.harness.catalog import CatalogError, load_catalog
 from takler_test_suite.harness.runtime import Evidence, LocalService, RunError, wait_for
 from takler_test_suite.paths import ROOT
@@ -35,6 +35,47 @@ def test_checkout_entry_without_installation(tmp_path, script, args, expected):
         check=True,
     )
     assert expected in result.stdout
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        case
+        for case in load_catalog(ROOT / "catalog.toml").values()
+        if case.status == "executable"
+    ],
+    ids=lambda case: case.id,
+)
+def test_registered_case_supports_direct_help(tmp_path, case):
+    runs = tmp_path / "runs"
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", case.entry, "--runs-dir", runs, "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"{case.id} {case.title}" in result.stdout
+    assert not runs.exists()
+
+
+def test_direct_offline_case_uses_catalog_profile_and_writes_report(tmp_path):
+    case = load_catalog(ROOT / "catalog.toml")["DEF-001"]
+    runs = tmp_path / "runs"
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", case.entry, "--runs-dir", runs],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "RESULT=passed" in result.stdout
+    report = read_report(runs)
+    assert report["case_id"] == case.id and report["profile"] == "offline"
+    assert report["result"] == "passed" and report["checks"]["root"] == "/"
+    assert "server" not in report
 
 
 @pytest.mark.parametrize(
@@ -491,18 +532,23 @@ def test_client_error_stops_real_server(tmp_path):
 
 
 @needs_takler
-def test_ctrl_c_stops_real_server(tmp_path):
-    argv = [
-        sys.executable,
-        "-B",
-        ROOT / "run.py",
-        "--runs-dir",
-        tmp_path,
-        "run",
-        "EXE-001",
-        "--profile",
-        "local",
-    ]
+@pytest.mark.parametrize("direct", (False, True), ids=("runner", "case-script"))
+def test_ctrl_c_stops_real_server(tmp_path, direct):
+    if direct:
+        entry = load_catalog(ROOT / "catalog.toml")["EXE-001"].entry
+        argv = [sys.executable, "-I", "-B", entry, "--runs-dir", tmp_path]
+    else:
+        argv = [
+            sys.executable,
+            "-B",
+            ROOT / "run.py",
+            "--runs-dir",
+            tmp_path,
+            "run",
+            "EXE-001",
+            "--profile",
+            "local",
+        ]
     with subprocess.Popen(
         argv, start_new_session=True, stdout=subprocess.PIPE, text=True
     ) as process:

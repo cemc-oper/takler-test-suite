@@ -111,3 +111,9 @@ def check_fork_join(prepare, left, right, join, summary_path):
         "Join started before both branches exited",
     )
     require(summary_path.read_text() == "18\n", "Unexpected fork/join business result")
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

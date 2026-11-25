@@ -215,3 +215,9 @@ def check_job_output(version, nodes):
         "Expected two successful child reports and one business marker",
     )
     return runtime["attempt_id"]
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

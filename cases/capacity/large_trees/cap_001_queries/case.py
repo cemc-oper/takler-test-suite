@@ -226,3 +226,9 @@ def check_checkpoint_progress(commands, resources, cfg):
                 break
         else:
             require(False, "Periodic checkpoint made no progress")
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -69,3 +69,9 @@ def check_fresh_nodes(nodes, grpc_port):
         and str(parameters["TAKLER_PORT"]) == str(grpc_port),
         "Advertised address differs from the configured service",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

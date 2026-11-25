@@ -80,3 +80,9 @@ def check_loaded_nodes(nodes):
                 runtime["attempt_id"] is None and runtime["try_no"] == 0,
                 "Loading unexpectedly created an execution attempt",
             )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -95,3 +95,9 @@ def check_upstream(nodes, path, ready, step, message):
         and runtime["meter_values"] == {"step": step},
         message,
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

@@ -36,3 +36,9 @@ def check_cli_output(stdout):
         and all(task in stdout for task in tasks),
         "CLI did not show the four reference states",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

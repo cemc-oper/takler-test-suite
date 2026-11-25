@@ -72,3 +72,9 @@ def run(evidence, service):
         denials=results,
         denied_tree_unchanged=True,
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

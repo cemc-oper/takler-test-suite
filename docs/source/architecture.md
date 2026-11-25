@@ -11,24 +11,17 @@
 ## 入口与模块
 
 ```text
-run.py                         reproduce.py
-  | 单次运行                     | 展开 selection、管理并发子进程
-  v                              v
-catalog.toml -> loader.py ----> run.py（每项独立 Evidence 目录）
-                   |
-                   v
-             cases/**/case.py
-                   |
-       +-----------+------------+----------------+
-       v                        v                v
-runtime.py / online.py      jobs.py          专项设施
-Evidence / LocalService     真实 Shell 作业   recovery / security /
-                                             capacity / monitoring
+reproduce.py -> run.py -----+
+                            +-> harness/runner.py -> Evidence / LocalService
+直接执行 cases/**/case.py ---+          |
+                                        +-> catalog.toml
+                                        +-> loader.py（按编号运行时加载用例）
 ```
 
 | 模块 | 职责 | 不应承担的职责 |
 | --- | --- | --- |
-| `run.py` | 参数校验、用例分发、结果与异常映射、最外层清理 | 具体业务断言和批量并发 |
+| `run.py` | 从检出目录启动 CLI | 具体业务断言和批量并发 |
+| `harness/runner.py` | 两种单次运行入口的参数校验、用例分发、结果与异常映射、最外层清理 | 具体业务断言和批量并发 |
 | `harness/catalog.py` | 校验 catalog 字段、分类、状态和入口路径 | 导入或执行用例 |
 | `harness/loader.py` | 从声明的 `case.py` 加载模块并检查 `run()` | 隐式发现未登记用例 |
 | `harness/runtime.py` | `Evidence`、`LocalService`、超时、等待和安全诊断 | 流程调度判据 |
@@ -44,11 +37,11 @@ Evidence / LocalService     真实 Shell 作业   recovery / security /
 
 ## 单次运行生命周期
 
-每次执行先创建独立的 `Evidence`，因此报告目录在用例导入和服务启动之前就已经存在。在线路径按以下顺序运行：
+每次执行都创建独立的 `Evidence`。按编号执行时，运行器在创建报告目录后加载用例。直接执行 `case.py` 时，Python 先加载模块，运行器随后调用该模块中的用例函数。在线路径按以下顺序运行。
 
 ```text
 创建 Evidence，写入 result=running
-  -> 加载 case.py
+  -> 加载 case.py（按编号运行时）
   -> 创建 LocalService
   -> 可选 prepare(evidence, service)
   -> service.start()
@@ -60,7 +53,7 @@ Evidence / LocalService     真实 Shell 作业   recovery / security /
 
 离线用例只调用 `run(evidence)`，不会创建 `LocalService`，也不接受客户端或传输参数。在线 `prepare()` 可生成本轮配置、凭据或检查外部依赖；它在服务启动前执行，所以依赖缺失应尽早成为 `environment_blocked`，而不是留下半启动环境。
 
-`run.py` 拥有主服务并负责最外层清理。`Jobs` 等上下文管理器只清理自己创建的作业、线程和读者。用例的 `cleanup()` 用于服务停止后的专项收尾，例如清理由崩溃服务留下的辅助进程。停止服务或专项清理失败会记录错误；原本成功的运行也会因此失败，不能只凭业务断言成功就忽略清理。
+共享运行器拥有主服务并负责最外层清理。`Jobs` 等上下文管理器只清理自己创建的作业、线程和读者。用例的 `cleanup()` 用于服务停止后的专项收尾，例如清理由崩溃服务留下的辅助进程。停止服务或专项清理出错时会记录错误。只有清理成功的运行才能标记为通过。
 
 | 情况 | `result` | 退出码 |
 | --- | --- | ---: |
@@ -99,7 +92,7 @@ Ctrl+C 通知已启动的子运行完成各自清理，未启动项记为 `not_r
 ## 修改共享设施
 
 1. 先确认能力确实被多个用例复用；单用例专有逻辑保留在 `case.py`。
-2. 保持所有权清晰：谁创建进程、线程、端口或文件，谁负责有界清理；主服务仍由 `run.py` 管理。
+2. 创建进程、线程、端口或文件的一方负责有界清理，主服务由共享运行器管理。
 3. 使用公开状态和可复查证据表达判据，避免把内部实现细节固化为场景契约。
 4. 为成功、预期业务拒绝、超时和清理失败添加设施回归测试。使用 `tmp_path`，不要依赖开发机上的固定目录或遗留服务。
 5. 修改运行语义、报告字段或目录布局时，同步更新[运行报告与证据](reports.md)、相关用例 README 和[排错与清理](troubleshooting.md)。

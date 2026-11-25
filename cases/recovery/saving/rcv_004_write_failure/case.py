@@ -299,3 +299,9 @@ def run_combined_failure(jobs, backup, paths, expected, down_active):
     final = jobs.phase("final", {path: "complete" for path in combo_states})
     jobs.usage(final, "/saving", [])
     return cleared["last_checkpoint_at"]
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

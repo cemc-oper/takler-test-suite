@@ -146,3 +146,9 @@ def check_rebuilt_defaults(rebuilt, flow):
         and not rebuilt.validate_limit_references(),
         "Rebuild did not restore fresh definition defaults",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))

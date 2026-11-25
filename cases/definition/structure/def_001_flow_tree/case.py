@@ -90,3 +90,9 @@ def check_bunch(bunch, nodes, ready, slots, claim):
         ),
         "Construction produced execution state",
     )
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))
