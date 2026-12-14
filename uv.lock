@@ -1006,6 +1006,9 @@ http = [
     { name = "httpx" },
     { name = "uvicorn" },
 ]
+server = [
+    { name = "takler-core-native" },
+]
 tui = [
     { name = "rich" },
     { name = "textual" },
@@ -1024,11 +1027,12 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", marker = "extra == 'tui'", specifier = ">=13.0" },
+    { name = "takler-core-native", marker = "extra == 'server'", directory = "../takler/native/crates/takler-py" },
     { name = "textual", marker = "extra == 'tui'", specifier = ">=0.60" },
     { name = "typer", specifier = ">=0.26" },
     { name = "uvicorn", marker = "extra == 'http'", specifier = ">=0.30" },
 ]
-provides-extras = ["tui", "log", "http"]
+provides-extras = ["server", "tui", "log", "http"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1041,7 +1045,7 @@ dev = [
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-cov", specifier = ">=5.0" },
     { name = "ruff", specifier = ">=0.15" },
-    { name = "takler", extras = ["tui", "log", "http"] },
+    { name = "takler", extras = ["server", "tui", "log", "http"] },
     { name = "twine" },
 ]
 docs = [
@@ -1060,6 +1064,11 @@ test = [
 ]
 
 [[package]]
+name = "takler-core-native"
+version = "0.1.1"
+source = { directory = "../takler/native/crates/takler-py" }
+
+[[package]]
 name = "takler-test-suite"
 version = "0.1.0"
 source = { editable = "." }
@@ -1075,7 +1084,7 @@ scenarios = [
     { name = "grpcio" },
     { name = "httpx" },
     { name = "pyyaml" },
-    { name = "takler", extra = ["http", "tui"] },
+    { name = "takler", extra = ["http", "server", "tui"] },
     { name = "textual" },
 ]
 test = [
@@ -1084,7 +1093,7 @@ test = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "takler", extra = ["http", "tui"] },
+    { name = "takler", extra = ["http", "server", "tui"] },
     { name = "textual" },
 ]
 workflow = [
@@ -1092,7 +1101,7 @@ workflow = [
     { name = "httpx" },
     { name = "pyyaml" },
     { name = "takflow" },
-    { name = "takler", extra = ["http", "tui"] },
+    { name = "takler", extra = ["http", "server", "tui"] },
     { name = "textual" },
 ]
 
@@ -1108,7 +1117,7 @@ scenarios = [
     { name = "grpcio", specifier = ">=1.80" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "takler", extras = ["http", "tui"], editable = "../takler" },
+    { name = "takler", extras = ["http", "server", "tui"], editable = "../takler" },
     { name = "textual", specifier = ">=0.60" },
 ]
 test = [
@@ -1117,7 +1126,7 @@ test = [
     { name = "pytest", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ruff", specifier = ">=0.15" },
-    { name = "takler", extras = ["http", "tui"], editable = "../takler" },
+    { name = "takler", extras = ["http", "server", "tui"], editable = "../takler" },
     { name = "textual", specifier = ">=0.60" },
 ]
 workflow = [
@@ -1125,7 +1134,7 @@ workflow = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "takflow", git = "https://github.com/cemc-oper/takflow.git?rev=1e108ecdfa9e7d2627a43f574585318b8f71cf46" },
-    { name = "takler", extras = ["http", "tui"], editable = "../takler" },
+    { name = "takler", extras = ["http", "server", "tui"], editable = "../takler" },
     { name = "textual", specifier = ">=0.60" },
 ]
 
