@@ -59,18 +59,19 @@ class Jobs:
         return self
 
     def __exit__(self, kind, value, traceback):
-        (self.data / "stop").touch()
         try:
             # Release only this run's jobs; the outer runner owns server shutdown.
+            (self.data / "stop").touch()
             wait_for(
                 "owned controlled jobs to exit",
-                lambda: self.all_exited(),
+                self.all_exited,
                 timeout=self.control_timeouts["job"],
                 interval=0.02,
             )
         finally:
             self.done.set()
             self.thread.join(timeout=2)
+            require(not self.thread.is_alive(), "Process observer did not stop")
             self.evidence.write_json(
                 "process-intervals.json",
                 {
@@ -80,24 +81,27 @@ class Jobs:
                     "observer_error": self.error,
                 },
             )
-        require(not self.thread.is_alive() and self.error is None, "Observer failed")
+        require(self.error is None, f"Process observer: {self.error}")
 
-    def _pid_names(self):
+    def _pid_keys(self):
         # The controlled script publishes .pid files by rename and leaves
         # them in place. A two-hour run also accumulates thousands of command,
         # result and acknowledgement files in this directory.
-        return [name for name in os.listdir(self.data) if name.endswith(".pid")]
+        return {
+            name.removesuffix(".pid")
+            for name in os.listdir(self.data)
+            if name.endswith(".pid")
+        }
 
     def observe(self):
-        ticks = os.sysconf("SC_CLK_TCK")
         try:
+            ticks = os.sysconf("SC_CLK_TCK")
             while not self.done.is_set():
-                for name in self._pid_names():
-                    key = os.path.splitext(name)[0]
+                for key in self._pid_keys():
                     item = self.intervals.get(key)
                     if item is not None and "exit_upper_ns" in item:
                         continue
-                    pid = int((self.data / name).read_text())
+                    pid = int((self.data / f"{key}.pid").read_text())
                     before = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
                     identity = process_identity(pid)
                     after = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
@@ -120,8 +124,9 @@ class Jobs:
 
     def all_exited(self):
         require(self.error is None, f"Process observer: {self.error}")
-        return len(self._pid_names()) == len(self.intervals) and all(
-            "exit_upper_ns" in item for item in self.intervals.values()
+        observed = self.intervals.copy()
+        return self._pid_keys() == observed.keys() and all(
+            "exit_upper_ns" in item for item in observed.values()
         )
 
     def live_processes(self):
@@ -298,7 +303,7 @@ class Jobs:
             timeout=self.control_timeouts["job"],
         )
         require(
-            len(self.intervals) == len(expected),
+            self.intervals.keys() == expected.keys(),
             "Unexpected extra or missing execution",
         )
         require(

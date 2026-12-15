@@ -154,6 +154,45 @@ def test_observer_reports_missing_pid_directory(polling_jobs):
         polling_jobs.all_exited()
 
 
+def test_equal_counts_cannot_hide_an_unobserved_attempt(polling_jobs):
+    jobs = polling_jobs
+    jobs.intervals["load.worker0.old"] = {"exit_upper_ns": 10}
+    (jobs.data / "load.worker0.new.pid").write_text(str(os.getpid()))
+    assert not jobs.all_exited()
+
+
+def test_finish_checks_attempt_keys_not_just_their_count(polling_jobs):
+    jobs = polling_jobs
+    jobs.intervals["other"] = {"exit_upper_ns": 10}
+    (jobs.data / "other.pid").write_text("100")
+    assert jobs.all_exited()
+    with pytest.raises(RunError, match="Unexpected extra or missing execution"):
+        jobs.finish({"expected": "success"})
+
+
+def test_stop_file_error_still_joins_the_observer(tmp_path, monkeypatch):
+    case = load_catalog(Path(__file__).resolve().parents[1] / "catalog.toml")["RES-001"]
+    evidence = Evidence(tmp_path, case, "local")
+    jobs = Jobs(evidence, None)
+    original = Path.touch
+
+    def refuse_stop(path, *args, **kwargs):
+        if path == jobs.data / "stop":
+            raise OSError("cannot publish stop")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "touch", refuse_stop)
+    try:
+        with pytest.raises(OSError, match="cannot publish stop"), jobs:
+            assert jobs.thread.is_alive()
+        assert jobs.done.is_set()
+        assert not jobs.thread.is_alive()
+        assert (evidence.directory / "process-intervals.json").is_file()
+    finally:
+        jobs.done.set()
+        jobs.thread.join(timeout=2)
+
+
 def test_controlled_template_renders_quoted_path_without_running(tmp_path):
     case = load_catalog(Path(__file__).resolve().parents[1] / "catalog.toml")["DEP-001"]
     evidence = Evidence(tmp_path / "path with spaces and ' quote", case, "local")
