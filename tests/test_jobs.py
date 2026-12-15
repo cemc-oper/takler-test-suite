@@ -3,6 +3,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -93,12 +94,9 @@ def test_case_error_releases_owned_job_and_records_exit(tmp_path):
 
 
 @pytest.fixture
-def polling_jobs(tmp_path, monkeypatch):
+def polling_jobs(tmp_path):
     case = load_catalog(Path(__file__).resolve().parents[1] / "catalog.toml")["RES-001"]
-    jobs = Jobs(Evidence(tmp_path, case, "local"), None)
-    # Stop at the end of one poll, without starting a background thread.
-    monkeypatch.setattr(jobs.done, "wait", lambda timeout: jobs.done.set())
-    return jobs
+    return Jobs(Evidence(tmp_path, case, "local"), None)
 
 
 def test_observer_skips_finished_pid_paths_and_waits_for_publication(
@@ -126,8 +124,7 @@ def test_observer_skips_finished_pid_paths_and_waits_for_publication(
         return original.__get__(path)
 
     monkeypatch.setattr(Path, "stem", property(record_stem))
-    jobs.observe()
-    assert jobs.error is None
+    jobs._poll()
     assert f"{old}.pid" not in parsed
     assert set(jobs.intervals) == {old, current}
     interval = jobs.intervals[current]
@@ -140,18 +137,79 @@ def test_observer_skips_finished_pid_paths_and_waits_for_publication(
         "takler_test_suite.harness.jobs.process_identity",
         lambda pid: interval["start_ticks"] + 1,
     )
-    jobs.done.clear()
-    jobs.observe()
-    assert jobs.error is None
+    jobs._poll()
     assert interval["last_alive_ns"] <= interval["exit_upper_ns"]
     assert jobs.all_exited()
 
 
-def test_observer_reports_missing_pid_directory(polling_jobs):
+def test_observer_reports_missing_pid_directory(polling_jobs, monkeypatch):
     polling_jobs.data.rmdir()
+    monkeypatch.setattr(
+        polling_jobs.done, "wait", lambda timeout: polling_jobs.done.set()
+    )
     polling_jobs.observe()
     with pytest.raises(RunError, match="Process observer: FileNotFoundError"):
         polling_jobs.all_exited()
+
+
+def test_poll_tracks_live_identity_without_reading_pid_history(
+    polling_jobs, monkeypatch
+):
+    jobs = polling_jobs
+    calls, scans = [], []
+    original = os.listdir
+
+    def listdir(path):
+        if path == jobs.data:
+            scans.append(path)
+        return original(path)
+
+    def identity(pid):
+        calls.append(pid)
+        return 101 if len(calls) < 3 else None
+
+    monkeypatch.setattr(os, "listdir", listdir)
+    monkeypatch.setattr("takler_test_suite.harness.jobs.process_identity", identity)
+    monkeypatch.setattr(time, "monotonic", lambda: 1.0)
+    key = "load.worker0.current"
+    marker = jobs.data / f"{key}.pid"
+    marker.write_text("123")
+    stamp = jobs.data.stat().st_mtime_ns
+    jobs._poll()
+    assert jobs.live_processes() == [(123, 101)]
+
+    # Even a different PID with the same start tick cannot take over a sample.
+    marker.write_text("456")
+    os.utime(jobs.data, ns=(stamp, stamp))
+    for _ in range(4):
+        jobs._poll()
+    assert calls == [123, 123, 123]
+    assert len(scans) == 1
+    assert jobs.live_processes() == []
+    assert jobs.all_exited()
+
+
+@pytest.mark.parametrize("same_stamp", [False, True])
+def test_pid_discovery_after_atomic_publication(polling_jobs, monkeypatch, same_stamp):
+    jobs = polling_jobs
+    now = 10.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    marker = jobs.data / "load.worker0.first.pid"
+    temporary = jobs.data / "load.worker0.first.pid.tmp"
+    temporary.write_text(str(os.getpid()))
+    stamp = jobs.data.stat().st_mtime_ns
+    jobs._poll()
+    assert jobs.intervals == {}
+    temporary.replace(marker)
+    published = stamp if same_stamp else stamp + 1_000_000_000
+    os.utime(jobs.data, ns=(published, published))
+    # Shutdown must see a published PID even before the periodic rescan.
+    assert not jobs.all_exited()
+    if same_stamp:
+        now += 0.1
+    jobs._poll()
+    assert jobs.live_processes() == [(os.getpid(), process_identity(os.getpid()))]
+    assert not jobs.all_exited()
 
 
 def test_equal_counts_cannot_hide_an_unobserved_attempt(polling_jobs):
