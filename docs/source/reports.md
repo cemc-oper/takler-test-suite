@@ -91,6 +91,17 @@ exe-001-abcd1234/
 
 排查时先用 `events.jsonl` 对齐时间，再查看对应阶段 JSON 和日志。容量证据的专用口径见[容量与多窗口监控](capacity.md#查看容量证据)。
 
+### 真实作业的进程区间
+
+核对 `process-intervals.json` 时，先确认 `observer_error` 为空，再按节点路径和执行实例 ID 对齐 `intervals`、作业输出及本轮发布的 `.pid` 文件。每个实例以 `pid` 和 `start_ticks` 共同标识进程。字段与[观察线程的采样方式](architecture.md#真实作业与并发)对应。
+
+- `first_seen_ns` 到 `last_alive_ns` 是确认存活的区间，用于计算并发下界。
+- `start_floor_ns` 到 `exit_upper_ns` 包含启动刻度和采样带来的时间误差，用于计算并发上界。
+
+这些时间使用本机 `CLOCK_BOOTTIME`，单位为纳秒。缺失退出上界或观察器报错时，不能据此认定作业已回收。
+
+相邻两批作业可能落入同一个内核时钟刻度。例如 `ticks_per_second` 为 100 时，一个刻度为 10 毫秒。即使新进程在旧进程退出后才启动，向下取整的启动时刻仍可能早于上一批的退出上界。此时只能报告并发范围。指定并发容量的用例要求上下界都等于预期值，避免把不确定的结果判为通过。
+
 ## 批量结果
 
 `reproduce.py` 的批量根目录包含（selection 格式和执行方式见[批量运行与 Selection](batch.md)）：

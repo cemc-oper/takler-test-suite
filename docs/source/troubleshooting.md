@@ -49,6 +49,7 @@ Selection 字段和并发行为见[批量运行与 Selection](batch.md)，汇总
 | 批量入口拒绝已存在的输出目录 | 这是防止覆盖历史证据的保护行为；换用一个尚不存在的 `--runs-dir` |
 | Selection 被拒绝 | 检查 `schema_version = 1`、组名、用例状态和 profile，并移除同一组内重复用例；见[Selection 格式](batch.md#selection-格式) |
 | HTTP 连接失败 | 检查 `http` extra 及本次 `connect.yaml` 中记录的 HTTP 端口。HTTP 运行同时使用一个内部 gRPC 端口 |
+| 作业退出等待超时或出现 `Process observer` 错误 | 对照[进程区间](reports.md#真实作业的进程区间)与 `data/*.pid` 中的实例名和 PID，再用启动刻度确认仍存活的进程。`.pid.tmp` 是尚未发布的临时文件。文件数相同也可能对应不同实例 |
 | 查询过期、定时或恢复场景等待较长 | 查看该阶段是否正在等待真实时钟、租约过期或周期保存。共享盘上的 child CLI 和控制文件等待可按[控制超时](control-timeouts.md)配置 |
 | checkpoint 恢复后服务处于 `halted` | 核对 `restore_summary`、外部作业和暂停原因，按用例要求处理后再执行 `server-resume` |
 | checkpoint 写入失败后服务拒绝 `server-resume` | 恢复写权限，等待周期保存成功，再核对暂停原因。`server-resume` 即使被 `checkpoint_failure` 拒绝，也会清除 `manual` 和 `recovery` |

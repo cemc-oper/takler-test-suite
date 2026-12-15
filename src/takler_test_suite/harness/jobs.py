@@ -37,6 +37,10 @@ def peak(intervals, start, end):
 
 
 class Jobs:
+    # The controlled job waits for an action after publishing its PID.
+    # Reconcile regularly even when two renames share a directory timestamp.
+    _RESCAN_SECONDS = 0.1
+
     def __init__(self, evidence, service, *, scope="/", depth=None):
         self.evidence = evidence
         self.service = service
@@ -48,6 +52,10 @@ class Jobs:
         self.data = evidence.directory / "data"
         self.data.mkdir()
         self.intervals = {}
+        self._active = {}
+        self._directory_mtime_ns = None
+        self._rescan_at = 0.0
+        self._ticks_per_second = os.sysconf("SC_CLK_TCK")
         self.outputs = {}
         self.sequences = {}
         self.error = None
@@ -59,70 +67,93 @@ class Jobs:
         return self
 
     def __exit__(self, kind, value, traceback):
-        (self.data / "stop").touch()
         try:
             # Release only this run's jobs; the outer runner owns server shutdown.
+            (self.data / "stop").touch()
             wait_for(
                 "owned controlled jobs to exit",
-                lambda: self.all_exited(),
+                self.all_exited,
                 timeout=self.control_timeouts["job"],
                 interval=0.02,
             )
         finally:
             self.done.set()
             self.thread.join(timeout=2)
+            require(not self.thread.is_alive(), "Process observer did not stop")
             self.evidence.write_json(
                 "process-intervals.json",
                 {
                     "clock": "CLOCK_BOOTTIME",
-                    "ticks_per_second": os.sysconf("SC_CLK_TCK"),
+                    "ticks_per_second": self._ticks_per_second,
                     "intervals": self.intervals,
                     "observer_error": self.error,
                 },
             )
-        require(not self.thread.is_alive() and self.error is None, "Observer failed")
+        require(self.error is None, f"Process observer: {self.error}")
+
+    def _pid_keys(self):
+        # The controlled script publishes .pid files by rename and leaves
+        # them in place. A two-hour run also accumulates thousands of command,
+        # result and acknowledgement files in this directory.
+        return {
+            name.removesuffix(".pid")
+            for name in os.listdir(self.data)
+            if name.endswith(".pid")
+        }
+
+    def _poll(self):
+        # Only the observer writes these records. Follow the original PID and
+        # start tick through exit, even if the data directory never changes.
+        for key, item in self._active.copy().items():
+            before = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            if process_identity(item["pid"]) == item["start_ticks"]:
+                item["last_alive_ns"] = before
+            else:
+                item["exit_upper_ns"] = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+                del self._active[key]
+
+        # Read the stamp before listing so a concurrent publication can
+        # invalidate the scan. all_exited() always reads the directory afresh.
+        stamp = self.data.stat().st_mtime_ns
+        now = time.monotonic()
+        if stamp == self._directory_mtime_ns and now < self._rescan_at:
+            return
+        self._directory_mtime_ns = stamp
+        self._rescan_at = now + self._RESCAN_SECONDS
+        for key in self._pid_keys().difference(self.intervals):
+            pid = int((self.data / f"{key}.pid").read_text())
+            before = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            identity = process_identity(pid)
+            after = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            require(identity is not None, "Job exited before observation")
+            self._active[key] = self.intervals[key] = {
+                "pid": pid,
+                "start_ticks": identity,
+                "start_floor_ns": identity * 1_000_000_000 // self._ticks_per_second,
+                "first_seen_ns": after,
+                "last_alive_ns": before,
+            }
 
     def observe(self):
-        ticks = os.sysconf("SC_CLK_TCK")
         try:
             while not self.done.is_set():
-                for path in self.data.glob("*.pid"):
-                    key = path.stem
-                    item = self.intervals.get(key)
-                    if item is not None and "exit_upper_ns" in item:
-                        continue
-                    pid = int(path.read_text())
-                    before = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-                    identity = process_identity(pid)
-                    after = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-                    if item is None:
-                        require(identity is not None, "Job exited before observation")
-                        self.intervals[key] = {
-                            "pid": pid,
-                            "start_ticks": identity,
-                            "start_floor_ns": identity * 1_000_000_000 // ticks,
-                            "first_seen_ns": after,
-                            "last_alive_ns": before,
-                        }
-                    elif identity == item["start_ticks"]:
-                        item["last_alive_ns"] = before
-                    else:
-                        item["exit_upper_ns"] = after
+                self._poll()
                 self.done.wait(0.01)
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
 
     def all_exited(self):
         require(self.error is None, f"Process observer: {self.error}")
-        return len(list(self.data.glob("*.pid"))) == len(self.intervals) and all(
-            "exit_upper_ns" in item for item in self.intervals.values()
+        observed = self.intervals.copy()
+        return self._pid_keys() == observed.keys() and all(
+            "exit_upper_ns" in item for item in observed.values()
         )
 
     def live_processes(self):
-        # The observer may register a new attempt while a resource sample runs.
+        # The observer may register or retire a job during a resource sample.
         return [
             (item["pid"], item["start_ticks"])
-            for item in self.intervals.copy().values()
+            for item in self._active.copy().values()
             if "exit_upper_ns" not in item
         ]
 
@@ -292,7 +323,7 @@ class Jobs:
             timeout=self.control_timeouts["job"],
         )
         require(
-            len(self.intervals) == len(expected),
+            self.intervals.keys() == expected.keys(),
             "Unexpected extra or missing execution",
         )
         require(
