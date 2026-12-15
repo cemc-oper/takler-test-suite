@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -89,6 +90,68 @@ def test_case_error_releases_owned_job_and_records_exit(tmp_path):
         if process is not None and process.poll() is None:
             process.kill()
             process.wait(timeout=3)
+
+
+@pytest.fixture
+def polling_jobs(tmp_path, monkeypatch):
+    case = load_catalog(Path(__file__).resolve().parents[1] / "catalog.toml")["RES-001"]
+    jobs = Jobs(Evidence(tmp_path, case, "local"), None)
+    # Stop at the end of one poll, without starting a background thread.
+    monkeypatch.setattr(jobs.done, "wait", lambda timeout: jobs.done.set())
+    return jobs
+
+
+def test_observer_skips_finished_pid_paths_and_waits_for_publication(
+    polling_jobs, monkeypatch
+):
+    jobs = polling_jobs
+    old = "load.worker0.first"
+    current = "load.worker0.second"
+    (jobs.data / f"{old}.pid").write_text("already finished")
+    jobs.intervals[old] = {"exit_upper_ns": 1}
+    temporary = jobs.data / f"{current}.pid.tmp"
+    temporary.write_text(str(os.getpid()))
+    (jobs.data / f"{old}.cmd1").write_text("complete")
+    assert jobs.all_exited()
+    temporary.replace(jobs.data / f"{current}.pid")
+    assert not jobs.all_exited()
+
+    # A completed attempt should never need another full path parse.
+    original = Path.stem
+    parsed = []
+
+    def record_stem(path):
+        if path.parent == jobs.data:
+            parsed.append(path.name)
+        return original.__get__(path)
+
+    monkeypatch.setattr(Path, "stem", property(record_stem))
+    jobs.observe()
+    assert jobs.error is None
+    assert f"{old}.pid" not in parsed
+    assert set(jobs.intervals) == {old, current}
+    interval = jobs.intervals[current]
+    assert interval["pid"] == os.getpid()
+    assert interval["start_ticks"] == process_identity(os.getpid())
+    assert not jobs.all_exited()
+
+    # A reused PID must end this attempt even though the new process is alive.
+    monkeypatch.setattr(
+        "takler_test_suite.harness.jobs.process_identity",
+        lambda pid: interval["start_ticks"] + 1,
+    )
+    jobs.done.clear()
+    jobs.observe()
+    assert jobs.error is None
+    assert interval["last_alive_ns"] <= interval["exit_upper_ns"]
+    assert jobs.all_exited()
+
+
+def test_observer_reports_missing_pid_directory(polling_jobs):
+    polling_jobs.data.rmdir()
+    polling_jobs.observe()
+    with pytest.raises(RunError, match="Process observer: FileNotFoundError"):
+        polling_jobs.all_exited()
 
 
 def test_controlled_template_renders_quoted_path_without_running(tmp_path):

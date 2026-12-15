@@ -82,16 +82,22 @@ class Jobs:
             )
         require(not self.thread.is_alive() and self.error is None, "Observer failed")
 
+    def _pid_names(self):
+        # The controlled script publishes .pid files by rename and leaves
+        # them in place. A two-hour run also accumulates thousands of command,
+        # result and acknowledgement files in this directory.
+        return [name for name in os.listdir(self.data) if name.endswith(".pid")]
+
     def observe(self):
         ticks = os.sysconf("SC_CLK_TCK")
         try:
             while not self.done.is_set():
-                for path in self.data.glob("*.pid"):
-                    key = path.stem
+                for name in self._pid_names():
+                    key = os.path.splitext(name)[0]
                     item = self.intervals.get(key)
                     if item is not None and "exit_upper_ns" in item:
                         continue
-                    pid = int(path.read_text())
+                    pid = int((self.data / name).read_text())
                     before = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
                     identity = process_identity(pid)
                     after = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
@@ -114,7 +120,7 @@ class Jobs:
 
     def all_exited(self):
         require(self.error is None, f"Process observer: {self.error}")
-        return len(list(self.data.glob("*.pid"))) == len(self.intervals) and all(
+        return len(self._pid_names()) == len(self.intervals) and all(
             "exit_upper_ns" in item for item in self.intervals.values()
         )
 
