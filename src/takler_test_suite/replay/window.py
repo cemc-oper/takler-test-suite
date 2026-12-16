@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from time import monotonic
 
 from .audit import audit_operations, audit_reads, audit_state, flash_peak
-from .driver import Operation, operations, session, read_operations
+from .driver import Operation, operations, session, read_operations, schedule
+from .checkpoint import overlaps, validate_saved
 from .probe import monitor, finish_probe, ping_plan
 from .query import observe
 from .faults import retire_attempt
@@ -14,6 +15,15 @@ from .ledger import Ledger, replay
 
 
 def interference(window, variant):
+    if variant == "checkpoint" and window in ("smoke", "post-busy"):
+        return [
+            Operation(
+                "checkpoint",
+                34.95 if window == "post-busy" else 0.015,
+                None,
+                "checkpoint",
+            )
+        ]
     if variant == "requeue" and window in ("smoke", "post-flash"):
         peak = 15 if window == "post-flash" else 0.06
         return [Operation("requeue", peak - 0.05, None, "requeue")]
@@ -27,7 +37,10 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
     if fault and window != "smoke":
         raise ValueError("Faults require the small tree")
     steps = operations(plan) + read_operations(plan) + interference(window, variant)
-    async with session(evidence.directory, window) as driver:
+    saving = variant == "checkpoint"
+    async with session(
+        evidence.directory, window, shutdown=135 if saving else 10
+    ) as driver:
         async with asyncio.timeout(90):
             retired = await retire_attempt(driver) if fault == "stale" else None
             prepared = await driver.prepare(plan)
@@ -63,7 +76,24 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
                 )
                 await asyncio.wait_for(process.stdin.drain(), 2)
             try:
-                await replay(driver, plan, steps, ledger, fault=fault, retired=retired)
+                # A background save can outlast the request drain budget.
+                async with asyncio.TaskGroup() as tasks:
+                    if saving:
+                        tasks.create_task(
+                            schedule(
+                                steps[-1:],
+                                zero,
+                                lambda op, due: ledger.issue(op, driver.call),
+                            )
+                        )
+                    await replay(
+                        driver,
+                        plan,
+                        steps[:-1] if saving else steps,
+                        ledger,
+                        fault=fault,
+                        retired=retired,
+                    )
                 ping = await finish_probe(process, evidence.directory)
             finally:
                 evidence.write_json("operations.json", ledger.export())
@@ -75,6 +105,17 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
             results["ping"] = ping
             if ping["outcomes"] != {"ok": len(ping_plan(plan["seconds"]))}:
                 results["differences"].append(dict(id="ping", actual=ping["outcomes"]))
+        if saving:
+            row = ledger.rows["checkpoint"]
+            if row["outcome"] == "ok":
+                save = row["receipt"]
+                results["checkpoint"] = dict(
+                    **save, groups=overlaps(ledger.rows.values(), save)
+                )
+            else:
+                results["differences"].append(
+                    dict(id="checkpoint", expected="ok", actual=row["outcome"])
+                )
         if variant == "requeue":
             row = ledger.rows["requeue"]
             results["requeue"] = row
@@ -100,5 +141,10 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
         evidence.write_json("observed.json", view)
         results["observation"] = "complete"
         audit_state(plan, driver.ready, driver.attempts, view, results)
+        evidence.write_json("reconciliation.json", results)
+    if "checkpoint" in results:
+        results["checkpoint"].update(
+            validate_saved(evidence.directory, ledger, prepared)
+        )
         evidence.write_json("reconciliation.json", results)
     return results

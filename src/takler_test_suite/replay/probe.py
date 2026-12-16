@@ -20,7 +20,8 @@ from .ledger import Ledger
 
 def ping_plan(seconds):
     return [
-        Operation(f"ping-{i}", i / 10, None, "ping") for i in range(math.ceil(seconds * 10))
+        Operation(f"ping-{i}", i / 10, None, "ping")
+        for i in range(math.ceil(seconds * 10))
     ]
 
 

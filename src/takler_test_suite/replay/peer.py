@@ -69,6 +69,15 @@ async def fixture(scheduler, tree, request):
         )
 
 
+async def save(scheduler, writer, seq):
+    from .checkpoint import TimedSave
+
+    manager = TimedSave(scheduler.bunch, checkpoint_file="replay.check")
+    result = await manager.once(scheduler)
+    writer.write(json.dumps([seq, result]).encode() + b"\n")
+    await writer.drain()
+
+
 async def serve(sock, window, level):
     configure(level=level)
     reader, writer = await asyncio.open_connection(sock=sock)
@@ -94,14 +103,18 @@ async def serve(sock, window, level):
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         # EOF also stops the peer if the driver disappears.
-        while raw := await reader.readline():
-            request = json.loads(raw)
-            try:
-                result = await fixture(scheduler, tree, request)
-            except ValueError as error:
-                result = {"error": str(error)}
-            writer.write(json.dumps([request["seq"], result]).encode() + b"\n")
-            await writer.drain()
+        async with asyncio.TaskGroup() as tasks:
+            while raw := await reader.readline():
+                request = json.loads(raw)
+                if request["kind"] == "checkpoint":
+                    tasks.create_task(save(scheduler, writer, request["seq"]))
+                    continue
+                try:
+                    result = await fixture(scheduler, tree, request)
+                except ValueError as error:
+                    result = {"error": str(error)}
+                writer.write(json.dumps([request["seq"], result]).encode() + b"\n")
+                await writer.drain()
     finally:
         await transport.stop()
         scheduler.query_service.close()

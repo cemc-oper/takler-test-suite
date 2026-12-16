@@ -91,7 +91,7 @@ class Fixtures:
                 json.dumps(dict(seq=seq, kind=kind, actor=actor, **fields)).encode()
                 + b"\n"
             )
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(135 if kind == "checkpoint" else 20):
                 await self.writer.drain()
                 return await reply
         finally:
@@ -134,6 +134,8 @@ class Driver:
         return receipts
 
     async def call(self, op, *, value=None, attempt_override=None):
+        if op.kind == "checkpoint":
+            return await self.fixtures.request("checkpoint", None)
         if op.kind == "requeue":
             path = self.ready["idle"]
             reply = await self.stub.RunCommandRequeue(
