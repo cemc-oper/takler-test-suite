@@ -72,3 +72,10 @@ def test_point_queries_read_only_the_selected_meter(tmp_path):
     result = smoke(tmp_path, "smoke-reads")
     assert result["reads"]["succeeded"] == 9
     assert result["reads"]["by_kind"]["query"] == 6
+    reads = result["reads"]
+    traffic = reads["traffic_by_kind"]
+    assert traffic["query"]["succeeded"] == traffic["query"]["rpc_calls"] == 6
+    assert traffic["query"]["reply_bytes"] > 0
+    assert traffic["sync_full"]["rpc_calls"] > 1
+    for field in ("succeeded", "rpc_calls", "reply_bytes", "resets"):
+        assert reads[field] == sum(row[field] for row in traffic.values())

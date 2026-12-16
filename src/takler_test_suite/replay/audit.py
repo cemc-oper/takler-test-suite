@@ -233,10 +233,19 @@ def audit_state(plan, ready, attempts, view, results):
 
 def audit_reads(plan, ledger, results):
     rows = []
+    traffic = {}
     for op in read_operations(plan):
         row = ledger.rows[op.id]
         receipt = row.get("receipt", {})
         rows.append(receipt)
+        kind = traffic.setdefault(op.kind, Counter())
+        kind.update(
+            succeeded=int(row["outcome"] == "ok"),
+            rpc_calls=receipt.get("rpc_calls", 0),
+            reply_bytes=receipt.get("reply_bytes", 0),
+            retries=receipt.get("retries", 0),
+            resets=int("reset" in receipt),
+        )
         if (
             row["outcome"] != "ok"
             or not receipt.get("rpc_calls")
@@ -253,6 +262,7 @@ def audit_reads(plan, ledger, results):
     results["reads"] = dict(
         planned=len(rows),
         by_kind=dict(Counter(k for _, k in plan["reads"])),
+        traffic_by_kind=traffic,
         succeeded=sum(r.get("flag") == 0 for r in rows),
         rpc_calls=sum(r.get("rpc_calls", 0) for r in rows),
         reply_bytes=sum(r.get("reply_bytes", 0) for r in rows),
