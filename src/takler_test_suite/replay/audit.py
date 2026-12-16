@@ -53,3 +53,69 @@ def flash_peak(ledger):
         if r["channel"] == "child" and 15 <= r["offset"] < 16
     ]
     return dict(source_time="16:32:58", offset=15, **latency(peak))
+
+
+def audit_state(plan, ready, attempts, view, results):
+    from .tree import MARKER
+
+    differences = results["differences"]
+    expected = {}
+    last = {}
+    for actor, (path, phase) in enumerate(
+        zip(ready["paths"], plan["after"], strict=True)
+    ):
+        expected[path] = dict(
+            status={"done": "complete", "new": "queued"}.get(phase, phase),
+            attempt=attempts.get(actor),
+            tries=int(phase != "new"),
+            events={},
+            meters={},
+            parameters={},
+        )
+    for op in operations(plan):
+        path = ready["paths"][op.actor]
+        row = expected[path]
+        last[path] = op.id
+        if op.kind == "event":
+            row["events"][f"e{op.index}"] = True
+        if op.kind == WRITE:
+            row["parameters"][MARKER] = f"value-{op.actor}-{op.index}"
+    expected[ready["idle"]] = dict(
+        status="queued", attempt=None, tries=0, events={}, meters={}, parameters={}
+    )
+    states = Counter()
+    for path, wanted in expected.items():
+        actual = view["selected"].get(path)
+        if wanted != actual or (wanted["tries"] and not wanted["attempt"]):
+            differences.append(
+                dict(
+                    id=last.get(path, "boundary"),
+                    path=path,
+                    expected=wanted,
+                    actual=actual,
+                )
+            )
+        if actual and path != ready["idle"]:
+            states[actual["status"]] += 1
+    if view["nodes"] != ready["nodes"] + 1:
+        differences.append(
+            dict(id="tree-size", expected=ready["nodes"] + 1, actual=view["nodes"])
+        )
+    incoming = sum(p in ("active", "submitted") for p in plan["phases"])
+    new = results["matched"].get("submit", 0)
+    outgoing = states["active"] + states["submitted"]
+    results["balance"] = dict(
+        incoming=incoming,
+        new=new,
+        complete=states["complete"],
+        outgoing=outgoing,
+        states=dict(states),
+    )
+    if incoming + new != outgoing + states["complete"]:
+        differences.append(
+            dict(
+                id="balance",
+                expected=incoming + new,
+                actual=outgoing + states["complete"],
+            )
+        )

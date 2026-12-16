@@ -4,8 +4,9 @@ import asyncio
 from datetime import datetime, timezone
 from time import monotonic
 
-from .audit import audit_operations, flash_peak
+from .audit import audit_operations, audit_state, flash_peak
 from .driver import operations, session
+from .query import observe
 from .ledger import Ledger, replay
 
 
@@ -41,5 +42,17 @@ async def run_window(evidence, window, plan):
                 results["differences"].append(
                     {"id": "peak-15", "expected": 201, "actual": peak}
                 )
+        try:
+            view = await asyncio.wait_for(asyncio.to_thread(observe, driver.ready), 120)
+        except Exception as error:
+            results["observation"] = "interrupted"
+            results["differences"].append(
+                dict(id="observation", error=type(error).__name__)
+            )
+            evidence.write_json("reconciliation.json", results)
+            raise
+        evidence.write_json("observed.json", view)
+        results["observation"] = "complete"
+        audit_state(plan, driver.ready, driver.attempts, view, results)
         evidence.write_json("reconciliation.json", results)
     return results

@@ -83,6 +83,7 @@ async def serve(sock, window, level):
         await transport.start()
         ready = dict(
             pid=os.getpid(),
+            nodes=shape["nodes"],
             port=transport.port,
             paths=[a.node_path for a in tree.actors],
             idle=tree.idle.node_path,

@@ -35,3 +35,30 @@ def test_flash_peak_includes_all_201_due_children_even_when_unsent():
     peak = flash_peak(Ledger(steps, 100))
     assert peak["planned"] == 201 and peak["sent"] == 0
     assert peak["outcomes"] == {"unsent": 201}
+
+
+def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
+    import asyncio
+    import json
+    from takler_test_suite.harness.runtime import Evidence
+    from takler_test_suite.harness.catalog import load_catalog
+    from takler_test_suite.paths import ROOT
+    from takler_test_suite.replay.window import run_window
+    from takler_test_suite.replay.tree import SMOKE
+
+    evidence = Evidence(
+        tmp_path, load_catalog(ROOT / "catalog.toml")["CAP-005"], "local"
+    )
+    result = asyncio.run(run_window(evidence, "smoke", SMOKE))
+    assert result["differences"] == []
+    assert result["balance"] == dict(
+        incoming=4,
+        new=2,
+        complete=2,
+        outgoing=4,
+        states=dict(complete=2, active=2, submitted=2),
+    )
+    view = json.loads((evidence.directory / "observed.json").read_bytes())
+    assert view["nodes"] == 16
+    assert len(view["selected"]) == 7
+    assert sum(n["tries"] for n in view["selected"].values()) == 6
