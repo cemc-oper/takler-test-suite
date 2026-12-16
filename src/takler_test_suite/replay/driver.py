@@ -6,6 +6,7 @@ from itertools import count
 import os
 import socket
 import sys
+import subprocess
 from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -75,8 +76,9 @@ class Fixtures:
                 json.dumps(dict(seq=seq, kind=kind, actor=actor, **fields)).encode()
                 + b"\n"
             )
-            await self.writer.drain()
-            return await asyncio.wait_for(reply, 20)
+            async with asyncio.timeout(20):
+                await self.writer.drain()
+                return await reply
         finally:
             self.pending.pop(seq, None)
 
@@ -87,6 +89,7 @@ class Fixtures:
                 reply = self.pending.get(seq)
                 if reply is not None and not reply.done():
                     reply.set_result(value)
+            raise ConnectionError("Replay service disconnected")
         finally:
             self.closed = True
             for reply in self.pending.values():
@@ -156,7 +159,9 @@ class Driver:
 
 
 @asynccontextmanager
-async def session(directory, window="smoke", level="INFO"):
+async def session(directory, window="smoke", level="INFO", *, startup=90, shutdown=10):
+    ready = {}
+    writer = None
     parent, child = socket.socketpair()
     with parent, child, (directory / "replay-server.log").open("w") as log:
         process = await asyncio.create_subprocess_exec(
@@ -185,7 +190,7 @@ async def session(directory, window="smoke", level="INFO"):
                 sock=parent, limit=1024 * 1024
             )
             try:
-                raw = await asyncio.wait_for(reader.readline(), 90)
+                raw = await asyncio.wait_for(reader.readline(), startup)
                 if not raw:
                     raise RuntimeError(
                         "Replay service failed to start, see replay-server.log"
@@ -200,21 +205,40 @@ async def session(directory, window="smoke", level="INFO"):
                     fixtures = Fixtures(writer)
                     driver = Driver(channel, ready, fixtures)
                     await driver.ping()
-                    listener = asyncio.create_task(fixtures.listen(reader))
-                    try:
-                        yield driver
-                    finally:
-                        listener.cancel()
-                        await asyncio.gather(listener, return_exceptions=True)
+                    async with asyncio.TaskGroup() as group:
+                        listener = group.create_task(fixtures.listen(reader))
+                        try:
+                            yield driver
+                        finally:
+                            listener.cancel()
             finally:
                 writer.close()
-                await writer.wait_closed()
+                await asyncio.wait_for(writer.wait_closed(), 2)
         finally:
+            parent.close()
+            forced = False
             try:
-                await asyncio.wait_for(process.wait(), 10)
+                await asyncio.wait_for(process.wait(), shutdown)
             except TimeoutError:
-                process.kill()
+                forced = True
+                if process.returncode is None:
+                    process.kill()
                 await asyncio.wait_for(process.wait(), 5)
-                raise
+            free = None
+            if "port" in ready:
+                free = not subprocess.check_output(
+                    ["ss", "-H", "-ltn", f"sport = :{ready['port']}"], timeout=3
+                ).strip()
+            cleanup = dict(
+                pid=process.pid,
+                returncode=process.returncode,
+                forced=forced,
+                port=ready.get("port"),
+                port_free=free,
+                fixture_closed=writer is None or writer.is_closing(),
+            )
+            (directory / "replay-cleanup.json").write_text(json.dumps(cleanup) + "\n")
+            if forced or free is False:
+                raise RuntimeError("Replay service did not shut down cleanly")
         if process.returncode:
             raise RuntimeError(f"Replay service exited with {process.returncode}")

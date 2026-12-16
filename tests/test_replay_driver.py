@@ -100,3 +100,55 @@ def test_fixture_publishes_each_marker_at_its_own_offset(tmp_path):
             assert repeated["value"] == "value-4-1"
 
     asyncio.run(run())
+
+
+def test_interrupted_driver_closes_owned_resources(tmp_path):
+    import json
+    import pytest
+
+    async def run():
+        with pytest.raises(asyncio.CancelledError):
+            async with session(tmp_path):
+                asyncio.current_task().cancel()
+                await asyncio.sleep(0)
+
+    asyncio.run(run())
+    cleanup = json.loads((tmp_path / "replay-cleanup.json").read_bytes())
+    assert cleanup["returncode"] == 0 and not cleanup["forced"]
+    assert cleanup["port_free"] and cleanup["fixture_closed"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(cleanup["pid"], 0)
+
+
+def test_early_service_exit_interrupts_the_client(tmp_path):
+    import json
+    import signal
+    import pytest
+
+    async def run():
+        with pytest.raises(ExceptionGroup) as error:
+            async with session(tmp_path) as driver:
+                os.kill(driver.ready["pid"], signal.SIGKILL)
+                await asyncio.wait_for(asyncio.Event().wait(), 3)
+        assert isinstance(error.value.exceptions[0], ConnectionError)
+
+    asyncio.run(run())
+    cleanup = json.loads((tmp_path / "replay-cleanup.json").read_bytes())
+    assert cleanup["returncode"] == -signal.SIGKILL and cleanup["port_free"]
+    assert cleanup["fixture_closed"]
+
+
+def test_startup_timeout_reaps_the_child(tmp_path):
+    import json
+    import pytest
+
+    async def run():
+        with pytest.raises(TimeoutError):
+            async with session(tmp_path, startup=0):
+                pytest.fail("unexpected startup")
+
+    asyncio.run(run())
+    cleanup = json.loads((tmp_path / "replay-cleanup.json").read_bytes())
+    assert cleanup["returncode"] is not None and cleanup["fixture_closed"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(cleanup["pid"], 0)
