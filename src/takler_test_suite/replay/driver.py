@@ -117,7 +117,7 @@ class Driver:
                     raise RuntimeError(f"Failed to prepare actor {actor}")
         return receipts
 
-    async def call(self, op, *, value=None):
+    async def call(self, op, *, value=None, attempt_override=None):
         actor = op.actor
         path = self.ready["paths"][actor]
         if op.kind == WRITE:
@@ -132,7 +132,7 @@ class Driver:
                 raise RuntimeError(f"Unexpected submission for {actor}")
             self.attempts[actor] = result["attempt"]
             return dict(flag=0, **result)
-        attempt = self.attempts[actor]
+        attempt = attempt_override or self.attempts[actor]
         child = pb.ChildCommandOptions(
             node_path=path, source_task_path=path, attempt_id=attempt
         )

@@ -10,6 +10,7 @@ import asyncio
 from takler_test_suite.harness.online import snapshot, write_definition
 from takler_test_suite.harness.runtime import require, EnvironmentBlocked
 from takler_test_suite.replay.samples import load
+from takler_test_suite.replay.faults import FAULTS
 from takler_test_suite.replay.window import run_window
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
 
@@ -21,6 +22,10 @@ def prepare(evidence, service):
         raise EnvironmentBlocked("Unsupported SCENARIO_REPLAY_WINDOW")
     if (service.client_kind, service.transport) != ("python", "grpc"):
         raise EnvironmentBlocked("CAP-005 requires Python and loopback gRPC")
+    fault = os.environ.get("SCENARIO_REPLAY_FAULT")
+    if fault is not None and (fault not in FAULTS or window != "smoke"):
+        raise EnvironmentBlocked("Choose one supported smoke fault")
+    service.replay_fault = fault
     service.replay_window = window
     service.replay_plan = SMOKE if window == "smoke" else plans[window]
     evidence.write_json("inputs.json", manifest)
@@ -60,7 +65,12 @@ def run(evidence, service):
     )
     service.stop()
     result = asyncio.run(
-        run_window(evidence, service.replay_window, service.replay_plan)
+        run_window(
+            evidence,
+            service.replay_window,
+            service.replay_plan,
+            fault=service.replay_fault,
+        )
     )
     evidence.record_checks(
         window=service.replay_window,

@@ -9,6 +9,7 @@ from time import monotonic
 import grpc
 
 from .driver import schedule
+from .faults import FAULTS, inject
 from .samples import CHILD, WRITE
 
 
@@ -126,13 +127,15 @@ class Ledger:
         )
 
 
-async def replay(driver, plan, steps, ledger, *, drain=30):
+async def replay(driver, plan, steps, ledger, *, drain=30, fault=None, retired=None):
     deadline = ledger.zero + plan["seconds"] + drain
 
     async def send(op, due):
         row = ledger.rows[op.id]
         if monotonic() >= deadline:
             row["reason"] = "cutoff"
+        elif op.id == FAULTS.get(fault):
+            await inject(ledger, driver, op, fault, retired)
         elif row["channel"] == "child" and op.actor not in driver.attempts:
             row["reason"] = "no_attempt"
         else:

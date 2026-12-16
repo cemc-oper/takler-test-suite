@@ -40,6 +40,16 @@ def audit_operations(plan, ledger, paths, attempts):
             )
         else:
             counts[op.kind] += 1
+    for row in ledger.retries:
+        differences.append(
+            dict(
+                id=row["retry_of"],
+                actor=row["actor"],
+                path=paths[row["actor"]],
+                expected="single send",
+                actual=row["id"],
+            )
+        )
     return dict(matched=dict(counts), differences=differences)
 
 

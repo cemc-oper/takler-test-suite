@@ -7,16 +7,21 @@ from time import monotonic
 from .audit import audit_operations, audit_state, flash_peak
 from .driver import operations, session
 from .query import observe
+from .faults import retire_attempt
 from .ledger import Ledger, replay
 
 
-async def run_window(evidence, window, plan):
+async def run_window(evidence, window, plan, *, fault=None):
+    if fault and window != "smoke":
+        raise ValueError("Faults require the small tree")
     steps = operations(plan)
     async with session(evidence.directory, window) as driver:
         async with asyncio.timeout(90):
+            retired = await retire_attempt(driver) if fault == "stale" else None
             prepared = await driver.prepare(plan)
         evidence.write_json(
-            "preparation.json", dict(service=driver.ready, receipts=prepared)
+            "preparation.json",
+            dict(service=driver.ready, receipts=prepared, retired=retired, fault=fault),
         )
         zero = monotonic() + 0.2
         ledger = Ledger(steps, zero)
@@ -30,7 +35,7 @@ async def run_window(evidence, window, plan):
             monotonic=monotonic(),
         )
         try:
-            await replay(driver, plan, steps, ledger)
+            await replay(driver, plan, steps, ledger, fault=fault, retired=retired)
         finally:
             evidence.write_json("operations.json", ledger.export())
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
