@@ -51,6 +51,8 @@ def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
     )
     result = asyncio.run(run_window(evidence, "smoke", SMOKE))
     assert result["differences"] == []
+    assert result["reads"]["succeeded"] == 3
+    assert result["reads"]["rpc_calls"] >= 5 and result["reads"]["reply_bytes"] > 0
     assert result["balance"] == dict(
         incoming=4,
         new=2,
@@ -62,3 +64,18 @@ def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
     assert view["nodes"] == 16
     assert len(view["selected"]) == 7
     assert sum(n["tries"] for n in view["selected"].values()) == 6
+
+
+def test_post_read_loads_preserve_offsets_and_cursor_lanes():
+    from takler_test_suite.replay.driver import read_operations
+
+    for name, expected in (("post-busy", 29), ("post-flash", 27)):
+        plan = load()[2][name]
+        steps = read_operations(plan)
+        assert Counter(o.kind for o in steps) == {
+            "news": 2,
+            "sync": expected,
+            "sync_full": 1,
+        }
+        assert [[o.offset, o.kind] for o in steps] == plan["reads"]
+        assert len({(o.index, o.offset) for o in steps if o.kind == "sync"}) == expected

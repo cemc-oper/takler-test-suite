@@ -18,7 +18,8 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
 
-from .samples import WRITE
+from .samples import WRITE, READS
+from .query import Workload
 
 
 @dataclass(frozen=True)
@@ -39,12 +40,24 @@ def operations(plan):
     return steps
 
 
+def read_operations(plan):
+    concurrent = Counter()
+    steps = []
+    for i, (offset, kind) in enumerate(plan["reads"]):
+        steps.append(
+            Operation(f"read-{i}", offset, None, kind, concurrent[offset, kind])
+        )
+        concurrent[offset, kind] += 1
+    return steps
+
+
 async def schedule(steps, zero, send):
     lanes = defaultdict(list)
     for op in steps:
-        lanes[op.actor if op.actor is not None else op.id].append(
-            (op, zero + op.offset)
-        )
+        lane = op.actor if op.actor is not None else op.id
+        if op.kind == "sync":
+            lane = ("cursor", op.index)
+        lanes[lane].append((op, zero + op.offset))
 
     async def play(lane):
         for op, due in lane:
@@ -102,6 +115,7 @@ class Driver:
         self.fixtures = fixtures
         self.attempts = {}
         self.ready = ready
+        self.readers = Workload(ready)
         self.stub = TaklerServerStub(channel)
 
     async def prepare(self, plan):
@@ -118,6 +132,8 @@ class Driver:
         return receipts
 
     async def call(self, op, *, value=None, attempt_override=None):
+        if op.kind in READS:
+            return await asyncio.to_thread(self.readers.read, op)
         actor = op.actor
         path = self.ready["paths"][actor]
         if op.kind == WRITE:
@@ -211,6 +227,7 @@ async def session(directory, window="smoke", level="INFO", *, startup=90, shutdo
                             yield driver
                         finally:
                             listener.cancel()
+                            driver.readers.close()
             finally:
                 writer.close()
                 await asyncio.wait_for(writer.wait_closed(), 2)

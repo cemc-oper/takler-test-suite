@@ -4,8 +4,8 @@ import asyncio
 from datetime import datetime, timezone
 from time import monotonic
 
-from .audit import audit_operations, audit_state, flash_peak
-from .driver import operations, session
+from .audit import audit_operations, audit_reads, audit_state, flash_peak
+from .driver import operations, session, read_operations
 from .query import observe
 from .faults import retire_attempt
 from .ledger import Ledger, replay
@@ -14,14 +14,21 @@ from .ledger import Ledger, replay
 async def run_window(evidence, window, plan, *, fault=None):
     if fault and window != "smoke":
         raise ValueError("Faults require the small tree")
-    steps = operations(plan)
+    steps = operations(plan) + read_operations(plan)
     async with session(evidence.directory, window) as driver:
         async with asyncio.timeout(90):
             retired = await retire_attempt(driver) if fault == "stale" else None
             prepared = await driver.prepare(plan)
+            await asyncio.to_thread(driver.readers.prepare, steps)
         evidence.write_json(
             "preparation.json",
-            dict(service=driver.ready, receipts=prepared, retired=retired, fault=fault),
+            dict(
+                service=driver.ready,
+                receipts=prepared,
+                readers=driver.readers.warmup,
+                retired=retired,
+                fault=fault,
+            ),
         )
         zero = monotonic() + 0.2
         ledger = Ledger(steps, zero)
@@ -39,7 +46,8 @@ async def run_window(evidence, window, plan, *, fault=None):
         finally:
             evidence.write_json("operations.json", ledger.export())
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
-        results["uncovered"] = {"label": plan["labels"], "read": len(plan["reads"])}
+        results["uncovered"] = {"label": plan["labels"]}
+        audit_reads(plan, ledger, results)
         results["summary"] = ledger.summary()
         if window == "post-flash":
             peak = results["peak"] = flash_peak(ledger)

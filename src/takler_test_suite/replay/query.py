@@ -1,6 +1,7 @@
 """Public QueryDocument reads, isolated from the service's private fixture channel."""
 
 import grpc
+from takler.exceptions import QueryResponseError, ServerResponseError
 from takler.client.full_snapshot import FullSnapshotComplete
 from takler.client.query_client import QueryClient
 from takler.protocol.query_v1 import decode_query_document
@@ -72,3 +73,83 @@ def observe(ready):
         return reader.full(set(ready["paths"]) | {ready["idle"]})
     finally:
         reader.channel.close()
+
+
+class Workload:
+    """Each concurrent incremental reader owns its cursor and trace."""
+
+    def __init__(self, ready):
+        self.ready = ready
+        self.cursors = {}
+        self.warmup = []
+
+    def prepare(self, steps):
+        for index in sorted({op.index for op in steps if op.kind == "sync"}):
+            reader = Reader(self.ready["port"])
+            self.cursors[index] = reader
+            view = reader.client.read_snapshot(scope_path="/")
+            if len(view.nodes) != self.ready["nodes"] + 1:
+                raise ValueError("Initial summary size mismatch")
+            self.warmup.append(
+                dict(cursor=index, version=view.revision, **reader.trace.evidence())
+            )
+
+    def read(self, op):
+        reader = (
+            self.cursors[op.index] if op.kind == "sync" else Reader(self.ready["port"])
+        )
+        reader.trace.calls = []
+        info = {}
+        try:
+            if op.kind == "news":
+                view = reader.client.read_snapshot(scope_path="/", depth=0)
+                info = dict(version=view.revision, nodes=len(view.nodes))
+            elif op.kind == "sync":
+                previous = reader.client.current
+                try:
+                    view = reader.client.read_since(previous)
+                except QueryResponseError as error:
+                    if error.code not in {
+                        "snapshot_expired",
+                        "reset_required",
+                        "stale_identity",
+                    }:
+                        raise
+                    info["reset"] = error.code
+                    view = reader.client.read_snapshot(scope_path="/")
+                if view.revision < previous.revision or view.is_stale("/"):
+                    raise ValueError("Invalid incremental view")
+                info.update(
+                    version=view.revision,
+                    previous=previous.revision,
+                    invalidated_scopes=len(view.stale_scopes),
+                    cursor=op.index,
+                    nodes=len(view.nodes),
+                )
+            elif op.kind == "sync_full":
+                info = reader.full(set())
+            else:
+                raise ValueError(op.kind)
+            expected = 1 if op.kind == "news" else self.ready["nodes"] + 1
+            if info["nodes"] != expected or info["version"] is None:
+                raise ValueError("Invalid view size or revision")
+            return dict(flag=0, **info, **reader.trace.evidence())
+        except (
+            QueryResponseError,
+            ServerResponseError,
+            ValueError,
+            grpc.RpcError,
+        ) as error:
+            code = (
+                error.code().name
+                if isinstance(error, grpc.RpcError)
+                else getattr(error, "code", type(error).__name__)
+            )
+            return dict(flag=1, error=code, **reader.trace.evidence())
+        finally:
+            if op.kind != "sync":
+                reader.channel.close()
+
+    def close(self):
+        for reader in self.cursors.values():
+            reader.channel.close()

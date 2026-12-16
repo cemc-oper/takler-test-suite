@@ -129,3 +129,34 @@ def audit_state(plan, ready, attempts, view, results):
                 actual=outgoing + states["complete"],
             )
         )
+
+
+def audit_reads(plan, ledger, results):
+    from .driver import read_operations
+
+    rows = []
+    for op in read_operations(plan):
+        row = ledger.rows[op.id]
+        receipt = row.get("receipt", {})
+        rows.append(receipt)
+        if (
+            row["outcome"] != "ok"
+            or not receipt.get("rpc_calls")
+            or not receipt.get("reply_bytes")
+        ):
+            results["differences"].append(
+                dict(
+                    id=op.id,
+                    expected=op.kind,
+                    actual=row["outcome"],
+                    error=receipt.get("error"),
+                )
+            )
+    results["reads"] = dict(
+        planned=len(rows),
+        by_kind=dict(Counter(k for _, k in plan["reads"])),
+        succeeded=sum(r.get("flag") == 0 for r in rows),
+        rpc_calls=sum(r.get("rpc_calls", 0) for r in rows),
+        reply_bytes=sum(r.get("reply_bytes", 0) for r in rows),
+        resets=sum("reset" in r for r in rows),
+    )

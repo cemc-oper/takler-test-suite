@@ -21,3 +21,5 @@
 默认还会在独立服务上回放 0.12 秒小样本。设置 `SCENARIO_REPLAY_WINDOW=post-busy` 或 `SCENARIO_REPLAY_WINDOW=post-flash` 将另建 106,300 叶任务的树，原速回放 60 秒，需要数 GiB 内存。仅在安排好的本地测试时段显式启用。使用 Python 和 gRPC，服务不启动调度扫描。提交和预声明变量更新经私有通道在服务进程中执行，单独统计。每次运行的 `preparation.json`、`operations.json`、`reconciliation.json` 和 `replay-cleanup.json` 分别记录准备、逐项计时、差异和独立服务清理。
 
 小树允许单独设置 `SCENARIO_REPLAY_FAULT` 为 `omit`、`duplicate`、`wrong_value`、`wrong_target` 或 `stale`。这些负向对照应使场景失败。按差异中的操作编号检查漏发、关联的再次发送、值、目标或已重排的旧尝试。公开末态保存在 `observed.json`，观察中断单列，不能判为业务成功。
+
+POST 的 news 用根节点深度 0 的摘要版本，sync 使用预热的独立增量游标，同秒的第二个 sync 使用第二个游标。叶范围失效计入 `invalidated_scopes`，不把这些旧范围作为末态证据。sync_full 独立流式重建摘要、运行时和参数，核对固定版本、节点数、结束标志和摘要。最终对账另取公开快照。每次读保留逻辑时刻及实际 RPC 的时刻、返回 QueryDocument 字节数和游标重置，预热与末态读取不计入窗口。
