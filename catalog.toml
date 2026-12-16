@@ -532,3 +532,16 @@ capabilities = ["independent_monitors", "tui", "query_since", "checkpoint", "res
 profiles = ["local"]
 status = "executable"
 entry = "cases/capacity/mixed_load/cap_004_monitors/case.py"
+
+[[cases]]
+id = "CAP-005"
+title = "合成高峰回放与跨窗核对"
+area = "capacity"
+category = "mixed_load"
+kind = "service"
+difficulty = "L4"
+roles = ["developer", "administrator"]
+capabilities = ["synthetic_replay", "window_balance", "public_snapshot"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/capacity/mixed_load/cap_005_replay/case.py"

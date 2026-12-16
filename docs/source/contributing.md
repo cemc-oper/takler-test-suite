@@ -101,7 +101,7 @@ uv run --locked --group docs sphinx-build -M html docs/source docs/build -E -a -
 python3 -B docs/check_links.py docs/build/html
 ```
 
-首次仅构建文档时可用 `--only-group docs` 创建只含文档依赖的环境。构建会先校验 41 个 executable 用例的说明并生成参考页，再生成 HTML。在浏览器打开 `docs/build/html/index.html`。`-E -a` 避免缓存掩盖失效页面，`-W` 将 Sphinx 警告作为构建失败处理。
+首次仅构建文档时可用 `--only-group docs` 创建只含文档依赖的环境。构建会先校验 42 个 executable 用例的说明并生成参考页，再生成 HTML。在浏览器打开 `docs/build/html/index.html`。`-E -a` 避免缓存掩盖失效页面，`-W` 将 Sphinx 警告作为构建失败处理。
 
 `docs/check_links.py` 检查所有生成 HTML 中的本地文件和片段锚点，包括主题静态资源；外部 HTTP 链接不属于这项离线检查。文档源文件和 Sphinx 配置位于 `docs/source/`，生成的用例源文件位于 Git 忽略的 `docs/source/_generated/`，HTML 和构建缓存位于 Git 忽略的 `docs/build/`。
 

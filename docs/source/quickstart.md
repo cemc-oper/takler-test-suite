@@ -14,7 +14,7 @@
 python3 -B run.py validate
 ```
 
-成功时输出 `Catalog valid: 41 cases`。如果用例数量随检出版本变化，以实际输出为准。
+成功时输出 `Catalog valid: 42 cases`。如果用例数量随检出版本变化，以实际输出为准。
 
 ## 路径一：运行离线用例 DEF-001
 

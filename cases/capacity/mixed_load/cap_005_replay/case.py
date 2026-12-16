@@ -1,0 +1,56 @@
+"""CAP-005：合成高峰回放与跨窗核对。
+
+投放前校验两段 POST 输入。默认通过本机服务加载 12 叶合成树，
+公开快照的路径、初始状态、预声明变量和事件须匹配，且没有提交作业。
+"""
+
+from takler_test_suite.harness.online import snapshot, write_definition
+from takler_test_suite.harness.runtime import require
+from takler_test_suite.replay.samples import load
+from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
+
+
+def prepare(evidence, service):
+    manifest, _, plans = load()
+    evidence.write_json("inputs.json", manifest)
+    evidence.record("verified", windows=list(plans))
+
+
+def run(evidence, service):
+    tree = build(SMALL, SMOKE, begin=False)
+    flow = tree.bunch.flows["f000"]
+    target = write_definition(evidence, flow)
+    service.client("load", str(target))
+    nodes = snapshot(evidence, service, "loaded", flow.node_path)
+    expected = [flow]
+    for node in expected:
+        expected.extend(node.children)
+    require(set(nodes) == {n.node_path for n in expected}, "Loaded paths differ")
+    tasks = [n for n in nodes.values() if n["summary"]["node_kind"] == "task"]
+    require(len(tasks) == SMALL["tasks"], "Wrong task count")
+    for task in tasks:
+        runtime = task["groups"]["runtime"]
+        require(
+            task["summary"]["status"] == "unknown"
+            and runtime["attempt_id"] is None
+            and runtime["try_no"] == 0,
+            "Unexpected execution",
+        )
+    for actor in (2, 4):
+        fields = nodes[tree.actors[actor].node_path]["groups"]["parameters"]["user"]
+        require(
+            any(p["name"] == MARKER and p["value"] == "unset" for p in fields),
+            "Wrong marker",
+        )
+    events = nodes[tree.actors[0].node_path]["groups"]["definition"]["events"]
+    require(
+        events == [{"name": f"e{i}", "initial_value": False} for i in range(2)],
+        "Wrong events",
+    )
+    evidence.record_checks(mode="load", tasks=len(tasks), nodes=len(nodes), attempts=0)
+
+
+if __name__ == "__main__":
+    from takler_test_suite.harness.runner import main_case
+
+    raise SystemExit(main_case(__file__))
