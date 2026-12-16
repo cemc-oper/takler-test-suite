@@ -134,6 +134,19 @@ class Driver:
         return receipts
 
     async def call(self, op, *, value=None, attempt_override=None):
+        if op.kind == "requeue":
+            path = self.ready["idle"]
+            reply = await self.stub.RunCommandRequeue(
+                pb.RequeueCommand(node_path=[path]), timeout=20
+            )
+            item = reply.results[0] if len(reply.results) == 1 else None
+            valid = item and not item.flag and item.target == path
+            return dict(
+                flag=reply.flag or int(not valid),
+                target=item.target if item else None,
+                effect=item.effect if item else None,
+                bytes=reply.ByteSize(),
+            )
         if op.kind in READS or op.kind == "query":
             return await asyncio.to_thread(self.readers.read, op)
         actor = op.actor

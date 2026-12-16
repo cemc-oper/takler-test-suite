@@ -12,7 +12,7 @@ from takler_test_suite.harness.runtime import require, EnvironmentBlocked
 from takler_test_suite.replay.samples import load
 from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.faults import FAULTS
-from takler_test_suite.replay.window import run_window
+from takler_test_suite.replay.window import run_window, interference
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
 
 
@@ -27,6 +27,11 @@ def prepare(evidence, service):
     fault = os.environ.get("SCENARIO_REPLAY_FAULT")
     if fault is not None and (fault not in FAULTS or window != "smoke"):
         raise EnvironmentBlocked("Choose one supported smoke fault")
+    service.variant = os.environ.get("SCENARIO_REPLAY_VARIANT", "base")
+    try:
+        interference(window, service.variant)
+    except ValueError as error:
+        raise EnvironmentBlocked(str(error)) from error
     service.replay_fault = fault
     service.replay_window = window
     service.replay_plan = plans[window]
@@ -72,6 +77,7 @@ def run(evidence, service):
             service.replay_window,
             service.replay_plan,
             fault=service.replay_fault,
+            variant=service.variant,
         )
     )
     evidence.record_checks(

@@ -27,3 +27,5 @@ POST 的 news 用根节点深度 0 的摘要版本，sync 使用预热的独立�
 `SCENARIO_REPLAY_WINDOW=smoke-force` 用三个具名目标验证 Force Set 与作业 Event 分账。原速 `eps-force` 包含 620 个独立目标和 8 个写入时刻。INFO 下单目标控制可能阻塞全树，超时、未发与未通过结果应原样保留。
 
 `smoke-progress` 和 `smoke-reads` 分别验证进度更新和进度点读。对应的 `eps-progress`、`eps-reads` 是独立的十万叶 60 秒专项。它们仅保留各自的目标操作和变量时序，进度更新的 30 个合成任务与查询窗的单个合成热点互相独立。点读使用任务范围的运行时详情。
+
+`post-flash` 的 `SCENARIO_REPLAY_VARIANT=base` 与 `requeue` 分两轮执行。独立进程预热后从窗口起点每 100 ms 发送一次 Ping，分别在 `ping.json` 保留 600 条计划与回执，对比两轮 `reconciliation.json` 中的 ping 和 peak 分布。重排组只在偏移 14.950 秒增加一次空闲叶重排。小树 `smoke` 也支持该对照，模拟峰值在 60 ms。
