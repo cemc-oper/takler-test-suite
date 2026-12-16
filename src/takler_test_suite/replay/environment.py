@@ -8,7 +8,7 @@ import platform
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
-from time import monotonic
+from time import CLOCK_MONOTONIC_RAW, clock_gettime, monotonic, time
 
 import takler
 from takler.logging.backends import get_backend
@@ -59,6 +59,7 @@ def environment():
     return dict(
         suite=revision(ROOT),
         takler=revision(Path(takler.__file__).resolve().parents[2]),
+        lock_sha256=hashlib.sha256((ROOT / "uv.lock").read_bytes()).hexdigest(),
         replay_sha256=source_digest(Path(__file__).parent),
         takler_sha256=source_digest(Path(takler.__file__).resolve().parent),
         service_api=native.SERVICE_API,
@@ -80,8 +81,12 @@ async def sample_resources(directory, pid, stop):
     with (directory / "replay-resources.jsonl").open("w") as stream:
         while not stop.is_set():
             started = monotonic()
+            utc = time()
+            raw = clock_gettime(CLOCK_MONOTONIC_RAW)
             rows = await asyncio.to_thread(descendants, os.getpid(), server_pid=pid)
-            stream.write(json.dumps(dict(at=started, processes=rows)) + "\n")
+            stream.write(
+                json.dumps(dict(at=started, utc=utc, raw=raw, processes=rows)) + "\n"
+            )
             stream.flush()
             try:
                 await asyncio.wait_for(stop.wait(), 1)

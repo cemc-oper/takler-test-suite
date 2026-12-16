@@ -1,6 +1,28 @@
 import json
 
-from takler_test_suite.replay.report import compare, evaluate, summary
+from takler_test_suite.replay.report import compare, evaluate, resource_summary, summary
+
+
+def test_resource_clock_changes_do_not_retime_operations(tmp_path):
+    assert resource_summary(tmp_path) == {"samples": 0}
+    path = tmp_path / "replay-resources.jsonl"
+    rows = [
+        dict(at=10, utc=1000, raw=5, processes=[{"rss_bytes": 50}]),
+        dict(at=11, utc=1001, raw=6, processes=[{"rss_bytes": 40}, {"rss_bytes": 15}]),
+        dict(at=13, utc=999, raw=7.9, processes=[{"rss_bytes": 30}]),
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert resource_summary(tmp_path) == dict(
+        samples=3,
+        span_s=3,
+        max_gap_s=2,
+        peak_rss_bytes=55,
+        clock_delta_ms={"utc": -4000, "raw": -100},
+    )
+    for row in rows:
+        del row["utc"], row["raw"]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert resource_summary(tmp_path)["clock_delta_ms"] == {}
 
 
 def sample(p95=50, p99=80):

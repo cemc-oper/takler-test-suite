@@ -51,6 +51,30 @@ def read(run, name):
     return json.loads(path.read_bytes()) if path.exists() else {}
 
 
+def resource_summary(run):
+    path = run / "replay-resources.jsonl"
+    if not path.is_file():
+        return {"samples": 0}
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    if not rows:
+        return {"samples": 0}
+    gaps = [b["at"] - a["at"] for a, b in zip(rows, rows[1:])]
+    span = rows[-1]["at"] - rows[0]["at"]
+    return dict(
+        samples=len(rows),
+        span_s=round(span, 3),
+        max_gap_s=round(max(gaps, default=0), 3),
+        peak_rss_bytes=max(
+            sum(p["rss_bytes"] for p in row["processes"]) for row in rows
+        ),
+        clock_delta_ms={
+            clock: round(1000 * (rows[-1][clock] - rows[0][clock] - span), 3)
+            for clock in ("utc", "raw")
+            if clock in rows[-1] and clock in rows[0]
+        },
+    )
+
+
 def summary(run):
     report = read(run, "report.json")
     if report.get("case_id") != "CAP-005":
@@ -130,11 +154,13 @@ def summary(run):
                 "python",
                 "replay_sha256",
                 "takler_sha256",
+                "lock_sha256",
                 "logging_backend",
             )
         },
         background_annotated=machine.get("background", "unknown") != "unknown",
         inputs=read(run, "inputs.json"),
+        resources=resource_summary(run),
         cleanup=cleanup,
         performance=outcome,
         observation=results.get("observation", "missing"),
