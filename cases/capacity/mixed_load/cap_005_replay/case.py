@@ -9,6 +9,7 @@ import os
 
 from takler_test_suite.harness.online import snapshot, write_definition
 from takler_test_suite.harness.runtime import EnvironmentBlocked, require
+from takler_test_suite.replay.environment import environment
 from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.faults import FAULTS
 from takler_test_suite.replay.samples import load
@@ -32,6 +33,22 @@ def prepare(evidence, service):
         interference(window, service.variant)
     except ValueError as error:
         raise EnvironmentBlocked(str(error)) from error
+    service.replay_level = os.environ.get("SCENARIO_REPLAY_LEVEL", "INFO")
+    if service.replay_level not in ("INFO", "WARNING"):
+        raise EnvironmentBlocked("Unsupported SCENARIO_REPLAY_LEVEL")
+    evidence.write_json(
+        "environment.json",
+        dict(
+            environment=environment(),
+            level=service.replay_level,
+            window=window,
+            variant=service.variant,
+            source=plans[window]["start"],
+            fault=fault,
+            arrival="same_second",
+            log="replay-server.log",
+        ),
+    )
     service.replay_fault = fault
     service.replay_window = window
     service.replay_plan = plans[window]
@@ -78,6 +95,7 @@ def run(evidence, service):
             service.replay_plan,
             fault=service.replay_fault,
             variant=service.variant,
+            level=service.replay_level,
         )
     )
     evidence.record_checks(

@@ -31,3 +31,5 @@ POST 的 news 用根节点深度 0 的摘要版本，sync 使用预热的独立�
 `post-flash` 的 `SCENARIO_REPLAY_VARIANT=base` 与 `requeue` 分两轮执行。独立进程预热后从窗口起点每 100 ms 发送一次 Ping，分别在 `ping.json` 保留 600 条计划与回执，对比两轮 `reconciliation.json` 中的 ping 和 peak 分布。重排组只在偏移 14.950 秒增加一次空闲叶重排。小树 `smoke` 也支持该对照，模拟峰值在 60 ms。
 
 `post-busy` 的 `checkpoint` 组在偏移 34.950 秒安排一次保存，`base` 不保存。小树的保存偏移为 15 ms。保存使用服务内检查点管理器。记录调用、实际固定版本、临时文件准备完成、发布完成和调用结束的本机单调时刻。按实际发送到结束区间与保存调用交集分组，估计区间只列可能重叠。窗口结束并关闭服务后才通过公开恢复接口核对已固定的提交和变量。原始 `replay.check` 仅留在私有目录，禁止分享。
+
+`SCENARIO_REPLAY_LEVEL` 默认 INFO，可单独改用 WARNING。`SCENARIO_REPLAY_BACKGROUND` 可标注已知共载，缺省为 unknown。私有的 `environment.json` 保存输入来源、版本和主机条件，`replay-resources.jsonl` 约每秒采集驱动及其子进程的 RSS、CPU 时钟刻度、线程数和打开文件数。共享页可能重复计数，未覆盖 Windows 宿主机。

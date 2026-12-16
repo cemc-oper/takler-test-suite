@@ -8,6 +8,7 @@ from time import monotonic
 from .audit import audit_operations, audit_reads, audit_state, flash_peak
 from .checkpoint import overlaps, validate_saved
 from .driver import Operation, operations, read_operations, schedule, session
+from .environment import sample_resources
 from .faults import retire_attempt
 from .ledger import Ledger, replay
 from .probe import finish_probe, monitor, ping_plan
@@ -32,7 +33,9 @@ def interference(window, variant):
     return []
 
 
-async def run_window(evidence, window, plan, *, fault=None, variant="base"):
+async def run_window(
+    evidence, window, plan, *, fault=None, variant="base", level="INFO"
+):
 
     if fault and window != "smoke":
         raise ValueError("Faults require the small tree")
@@ -40,7 +43,7 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
     steps = operations(plan) + read_operations(plan)
     saving = variant == "checkpoint"
     async with session(
-        evidence.directory, window, shutdown=135 if saving else 10
+        evidence.directory, window, level, shutdown=135 if saving else 10
     ) as driver:
         async with asyncio.timeout(90):
             retired = await retire_attempt(driver) if fault == "stale" else None
@@ -78,6 +81,10 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
                     json.dumps([zero, plan["seconds"]]).encode() + b"\n"
                 )
                 await asyncio.wait_for(process.stdin.drain(), 2)
+            stop = asyncio.Event()
+            sampling = asyncio.create_task(
+                sample_resources(evidence.directory, driver.ready["pid"], stop)
+            )
             try:
                 # A background save can outlast the request drain budget.
                 async with asyncio.TaskGroup() as tasks:
@@ -111,7 +118,9 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
                         "error": type(error).__name__,
                     }
             finally:
+                stop.set()
                 evidence.write_json("operations.json", ledger.export())
+                await asyncio.wait_for(sampling, 5)
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
         results["uncovered"] = {"label": plan["labels"]}
         audit_reads(plan, ledger, results)
