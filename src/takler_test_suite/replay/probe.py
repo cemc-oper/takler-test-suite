@@ -15,7 +15,7 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 from takler_test_suite.paths import SOURCE_DIR
 
 from .driver import Operation, schedule
-from .ledger import Ledger
+from .ledger import Ledger, latency
 
 
 def ping_plan(seconds):
@@ -107,7 +107,37 @@ async def monitor(directory, port, enabled):
                 )
 
 
-async def finish_probe(process, directory):
+def check_probe(evidence, zero, seconds):
+    """Rebuild timings from the independent client's original rows."""
+    rows = evidence["operations"]
+    plan = ping_plan(seconds)
+    if evidence["zero"] != zero or evidence["retries"] or len(rows) != len(plan):
+        raise ValueError("Unexpected Ping schedule")
+    for row, op in zip(rows, plan, strict=True):
+        if (
+            row["id"] != op.id
+            or row["kind"] != "ping"
+            or row["offset"] != op.offset
+            or row["due"] != zero + op.offset
+            or (
+                row["outcome"] == "ok"
+                and not (
+                    row["sent"] is not None
+                    and row["finished"] is not None
+                    and row["due"] <= row["sent"] <= row["finished"]
+                )
+            )
+        ):
+            raise ValueError(f"Unexpected Ping evidence at {op.id}")
+    stats = latency(rows)
+    if stats != evidence["summary"]["channels"]["ping"]:
+        raise ValueError("Inconsistent Ping timings")
+    if seconds == 60:
+        stats["peak"] = latency([row for row in rows if 15 <= row["offset"] < 16])
+    return stats
+
+
+async def finish_probe(process, directory, zero, seconds):
     if process is None:
         return None
     if await asyncio.wait_for(process.wait(), 15):
@@ -115,7 +145,7 @@ async def finish_probe(process, directory):
     evidence = json.loads((directory / "ping.json").read_bytes())
     if evidence["pid"] != process.pid:
         raise RuntimeError("Unexpected probe identity")
-    return evidence["summary"]["channels"]["ping"]
+    return check_probe(evidence, zero, seconds)
 
 
 if __name__ == "__main__":

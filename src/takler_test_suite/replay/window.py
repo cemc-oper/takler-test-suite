@@ -105,7 +105,9 @@ async def run_window(
                         retired=retired,
                     )
                 try:
-                    ping = await finish_probe(process, evidence.directory)
+                    ping = await finish_probe(
+                        process, evidence.directory, zero, plan["seconds"]
+                    )
                 except (
                     OSError,
                     ValueError,
