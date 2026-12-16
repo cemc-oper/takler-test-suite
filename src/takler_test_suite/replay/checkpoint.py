@@ -9,7 +9,7 @@ from takler.serialization.checkpoint import restore_checkpoint
 from takler.server.checkpoint import CheckpointManager
 
 from .ledger import latency
-from .samples import WRITE
+from .samples import CHILD, WRITE
 from .tree import MARKER
 
 
@@ -70,13 +70,66 @@ def overlaps(rows, save):
     }
 
 
+def check_saved_state(root, ledger, prepared, save):
+    """Use versioned receipts for fixtures and bound the cut for unversioned replies."""
+    states = {}
+    for row in prepared:
+        states[row["path"]] = {"active" if row["kind"] == "init" else "submitted"}
+    confirmed = ambiguous = events = 0
+    for row in ledger.rows.values():
+        kind = row["kind"]
+        if row["outcome"] != "ok" or kind not in ("submit", WRITE, *CHILD):
+            continue
+        receipt = row["receipt"]
+        path = receipt["path"]
+        if kind == "submit":
+            included = receipt["version"] <= save["version"]
+            states[path] = {"submitted" if included else "queued"}
+        elif kind == WRITE:
+            if receipt["version"] > save["version"]:
+                marker = root.find_node(path).find_user_parameter(MARKER)
+                if marker is None or marker.value != "unset":
+                    raise ValueError(f"Later marker in checkpoint at {row['id']}")
+        else:
+            before = row["finished"] <= save["start"]
+            after = row["sent"] >= save["pinned"]
+            confirmed += int(before)
+            ambiguous += int(not before and not after)
+            if kind == "event":
+                if before or after:
+                    event = root.find_node(path).find_event(receipt["event"])
+                    if event is None or event.value != before:
+                        raise ValueError(f"Saved event mismatch at {row['id']}")
+                    events += 1
+            else:
+                status = "active" if kind == "init" else "complete"
+                if before:
+                    states[path] = {status}
+                elif not after:
+                    # A reply crossing the pin cannot establish which side committed.
+                    states.setdefault(path, set()).add(status)
+    for path, allowed in states.items():
+        node = root.find_node(path)
+        if node is None or node.state.node_status.name not in allowed:
+            raise ValueError(f"Saved state mismatch at {path}")
+        if allowed == {"queued"} and (node.try_no or node.attempt_id):
+            raise ValueError(f"Later attempt in checkpoint at {path}")
+    return dict(
+        verified_tasks=len(states),
+        confirmed_children=confirmed,
+        ambiguous_children=ambiguous,
+        verified_events=events,
+    )
+
+
 def validate_saved(directory, ledger, prepared):
     path = directory / "replay.check"
     if stat.S_IMODE(path.stat().st_mode) != 0o600:
         raise ValueError("Unexpected checkpoint permissions")
     raw = path.read_bytes()
     root = restore_checkpoint(raw)
-    version = ledger.rows["checkpoint"]["receipt"]["version"]
+    save = ledger.rows["checkpoint"]["receipt"]
+    version = save["version"]
     receipts = [
         *prepared,
         *(
@@ -102,4 +155,5 @@ def validate_saved(directory, ledger, prepared):
         verified_receipts=checked,
         bytes=len(raw),
         sha256=hashlib.sha256(raw).hexdigest(),
+        **check_saved_state(root, ledger, prepared, save),
     )

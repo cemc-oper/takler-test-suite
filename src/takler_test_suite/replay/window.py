@@ -136,7 +136,13 @@ async def run_window(
             if row["outcome"] == "ok":
                 save = row["receipt"]
                 results["checkpoint"] = dict(
-                    **save, groups=overlaps(ledger.rows.values(), save)
+                    **save,
+                    window_offsets_s={
+                        "planned": row["offset"],
+                        "sent": row["sent"] - zero,
+                        **{k: save[k] - zero for k in ("start", "pinned", "end")},
+                    },
+                    groups=overlaps(ledger.rows.values(), save),
                 )
             else:
                 results["differences"].append(

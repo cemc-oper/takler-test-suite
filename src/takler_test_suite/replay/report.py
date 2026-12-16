@@ -179,6 +179,17 @@ def summary(run):
             version=save["version"],
             bytes=save.get("bytes"),
             verified_receipts=save.get("verified_receipts"),
+            verified_tasks=save.get("verified_tasks"),
+            verified_events=save.get("verified_events"),
+            confirmed_children=save.get("confirmed_children"),
+            ambiguous_children=save.get("ambiguous_children"),
+            precision=save.get("precision", "estimated"),
+            window_offsets_s=save.get("window_offsets_s"),
+            offsets_ms={
+                key: round((save[key] - save["start"]) * 1000, 3)
+                for key in ("pinned", "prepared", "published")
+                if key in save
+            },
             duration_ms=round((save["end"] - save["start"]) * 1000, 3),
             groups={key: group["latency"] for key, group in save["groups"].items()},
         )
