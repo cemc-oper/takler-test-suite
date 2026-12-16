@@ -4,14 +4,25 @@
 公开快照的路径、初始状态、预声明变量和事件须匹配，且没有提交作业。
 """
 
+import os
+import asyncio
+
 from takler_test_suite.harness.online import snapshot, write_definition
-from takler_test_suite.harness.runtime import require
+from takler_test_suite.harness.runtime import require, EnvironmentBlocked
 from takler_test_suite.replay.samples import load
+from takler_test_suite.replay.window import run_window
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
 
 
 def prepare(evidence, service):
     manifest, _, plans = load()
+    window = os.environ.get("SCENARIO_REPLAY_WINDOW", "smoke")
+    if window not in ("smoke", "post-busy"):
+        raise EnvironmentBlocked("Unsupported SCENARIO_REPLAY_WINDOW")
+    if (service.client_kind, service.transport) != ("python", "grpc"):
+        raise EnvironmentBlocked("CAP-005 requires Python and loopback gRPC")
+    service.replay_window = window
+    service.replay_plan = SMOKE if window == "smoke" else plans[window]
     evidence.write_json("inputs.json", manifest)
     evidence.record("verified", windows=list(plans))
 
@@ -47,7 +58,18 @@ def run(evidence, service):
         events == [{"name": f"e{i}", "initial_value": False} for i in range(2)],
         "Wrong events",
     )
-    evidence.record_checks(mode="load", tasks=len(tasks), nodes=len(nodes), attempts=0)
+    service.stop()
+    result = asyncio.run(
+        run_window(evidence, service.replay_window, service.replay_plan)
+    )
+    evidence.record_checks(
+        window=service.replay_window,
+        load_nodes=len(nodes),
+        matched=result["matched"],
+        differences=len(result["differences"]),
+        uncovered=result["uncovered"],
+    )
+    require(not result["differences"], "Operation mismatch, see reconciliation.json")
 
 
 if __name__ == "__main__":
