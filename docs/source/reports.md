@@ -156,3 +156,21 @@ EPS 的 `force.targets` 是不同的具名事件数。`force.by_outcome` 按首�
 `operations.json` 中的 due、sent、finished 为本机单调秒。查询将工作线程分发时刻另记为 dispatch。延迟按计划到发送、发送到完成、计划到完成分别计算 p50、p95、p99 和最大值，单位为毫秒。进程内服务操作另列 service_ms。未发、拒绝、超时、结果未知和无效回复分别计数。重试关联原操作，保留第一次的结果。Label 只列未覆盖。检查点的 overlap、possible_overlap、outside 和 unsent 分别表示实际重叠、可能重叠、无重叠和未发送。
 
 向后续修复提供对照时，先核对两次批次的输入哈希、种子、日志级别、机器配置和运行顺序。查看 `summary.json` 中同轮的 `pairs`，按 `base_run` 和 `control_run` 追溯原始记录。差异按操作或公开末态分别列出。公开末态的 `field` 指出错误字段，`id` 指向写入该字段的计划操作，未触及的初始字段记作 boundary。多个证据可指向同一个编号。
+
+## 导出 CAP-005 批次的逐轮数据
+
+在套件根目录执行。将 `BATCH` 设为一次 `replay.baseline --execute` 的输出目录。只读 `plan.json` 和 `summary.json`，不启动服务或重新构树。用全新的输出目录避免覆盖上一轮的表格。
+
+```bash
+umask 077
+tables="$(mktemp -d)"
+PYTHONPATH=src python3 -B -m takler_test_suite.replay.export --table trials "$BATCH" > "$tables/trials.csv"
+PYTHONPATH=src python3 -B -m takler_test_suite.replay.export --table latency "$BATCH" > "$tables/latency.csv"
+```
+
+可连续传入多个批次目录。导出前先检查计划是否完整、顺序与输入是否一致、运行编号是否重复。合并批次要求输入和环境相同，允许日志后端和日志等级不同。版本或环境有变更时分别导出。失败的完整批次仍能生成表格。默认保留预热，分析时选 `warmup=False`，按后端、等级、窗口和轮次匹配普通组与对照组。
+
+- `trials.csv` 每轮一行。行为结果、性能判定、观察是否完成、差异数与清理结果分列。操作和末态差异可命中同一编号，`affected_ids` 只计一次。`requeue_offset_ms` 相对于峰值起点，负值表示提前。超时目标的公开事件值见 `timeout_set` 和 `timeout_clear`。
+- `latency.csv` 每个非空通道一行。四类时长各保留样本数、p50、p95、p99、最大值。空白表示未提供或不适用。`child_peak`、`ping_peak` 和 `save_*` 都是原有请求的子集，不能叠加到首次请求总数。`retries` 行单列重试，读取内部重试另见 `read_retries` 列。延迟包含有结束记录的失败操作，应结合结果计数判读。
+
+两张表以 `run` 关联。分享时另附版本、样本哈希和测量条件。私有记录保留逐项时间与差异，导出只选汇总字段。

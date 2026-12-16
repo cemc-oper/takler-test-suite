@@ -27,6 +27,7 @@
 - `inputs.json` 和 `environment.json` 记录输入、版本、主机和配置。`loaded.json`、`preparation.json` 分别保存加载结果与准备记录。预热和末态查询不计入窗口。
 - `operations.json` 和 `ping.json` 保留原始时刻、失败和重试。逻辑读取另附每个 RPC 的时间、返回 JSON 字节数和游标重置。叶范围失效见 `invalidated_scopes`。
 - `observed.json`、`reconciliation.json` 和 `report.json` 保存公开末态、差异、各通道计数及延迟。保存组记录固定版本、准备、发布、结束时刻，按实际发送至完成区间与保存调用的交集分组。估计区间只列可能重叠。
+- 固定批次后用 `PYTHONPATH=src python3 -B -m takler_test_suite.replay.export --table trials "$BATCH"` 查看逐轮结果。将 `trials` 换成 `latency` 可查看各通道分布。两表均保留预热和失败轮，详见[批次导出说明](../../../../docs/source/reports.md#导出-cap-005-批次的逐轮数据)。
 - `replay-cleanup.json` 和可选的 `ping-cleanup.json` 记录独立进程清理。约每秒写入 `replay-resources.jsonl` 的 RSS 可能重复计入共享页。读法见[报告参考](../../../../docs/source/reports.md)。
 
 ## 排查与限制
