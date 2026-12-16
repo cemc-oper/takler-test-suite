@@ -81,7 +81,20 @@ def flash_peak(ledger):
         for r in ledger.rows.values()
         if r["channel"] == "child" and 15 <= r["offset"] < 16
     ]
-    return dict(source_time="16:32:58", offset=15, **latency(peak))
+    return dict(
+        source_time="16:32:58",
+        offset=15,
+        sent_in_second=sum(
+            r["sent"] is not None and ledger.zero + 15 <= r["sent"] < ledger.zero + 16
+            for r in peak
+        ),
+        finished_in_second=sum(
+            r["finished"] is not None
+            and ledger.zero + 15 <= r["finished"] < ledger.zero + 16
+            for r in peak
+        ),
+        **latency(peak),
+    )
 
 
 def field_differences(wanted, actual):

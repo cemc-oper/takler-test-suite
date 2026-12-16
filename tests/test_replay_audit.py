@@ -35,6 +35,24 @@ def test_flash_peak_includes_all_201_due_children_even_when_unsent():
     peak = flash_peak(Ledger(steps, 100))
     assert peak["planned"] == 201 and peak["sent"] == 0
     assert peak["outcomes"] == {"unsent": 201}
+    assert peak["sent_in_second"] == peak["finished_in_second"] == 0
+
+
+def test_flash_peak_distinguishes_due_sent_and_finished_in_the_second():
+    from takler_test_suite.replay.audit import flash_peak
+    from takler_test_suite.replay.driver import Operation
+    from takler_test_suite.replay.ledger import Ledger
+
+    offsets = (14, 15, 15, 15, 16)
+    steps = [Operation(str(i), t, i, "init") for i, t in enumerate(offsets)]
+    ledger = Ledger(steps, 100)
+    times = [(115, 115.1), (115, 115.9), (115.9, 116), (116, 117), (116, 116.1)]
+    for row, (sent, finished) in zip(ledger.rows.values(), times, strict=True):
+        row.update(sent=sent, finished=finished, outcome="ok")
+    peak = flash_peak(ledger)
+    assert peak["planned"] == peak["sent"] == peak["outcomes"]["ok"] == 3
+    assert peak["sent_in_second"] == 2
+    assert peak["finished_in_second"] == 1
 
 
 def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
