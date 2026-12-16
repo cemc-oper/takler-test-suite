@@ -105,6 +105,13 @@ def build(shape, plan, *, begin=True):
 def verify_tree(tree, shape, plan):
     """Walk actual children independently of generation order."""
     layer = list(tree.bunch.flows.values())
+    for flow in layer:
+        check(flow.state.node_status == NodeStatus.queued, flow.node_path)
+    markers = {
+        tree.actors[actor].node_path
+        for _, actor, kind in plan["steps"]
+        if kind == WRITE
+    }
     groups = leaves = 0
     for depth in range(1, len(shape["group_hist"]) + 1):
         key = str(depth)
@@ -119,6 +126,15 @@ def verify_tree(tree, shape, plan):
                 check(node.state.node_status == NodeStatus.queued, node.node_path)
                 if isinstance(node, Task):
                     check(not node.try_no and not node.attempt_id, node.node_path)
+                    param = node.find_user_parameter(MARKER)
+                    if node.node_path in markers:
+                        check(
+                            param is not None and param.value == "unset",
+                            node.node_path + " marker",
+                        )
+                        markers.remove(node.node_path)
+                    else:
+                        check(param is None, node.node_path + " unexpected marker")
                     sizes[str(len(node.node_path.encode()))] += 1
                     tasks += 1
                 else:
@@ -133,7 +149,12 @@ def verify_tree(tree, shape, plan):
             sizes == shape["byte_hist_by_depth"][str(depth + 1)],
             f"path sizes at {depth + 1}",
         )
+        check(
+            sum(sizes.values()) == shape["depth_hist"][str(depth + 1)],
+            f"leaves at {depth + 1}",
+        )
         layer = children
+    check(not markers, "missing marker targets")
     check(
         not layer
         and groups == shape["groups"]
@@ -146,14 +167,16 @@ def verify_tree(tree, shape, plan):
         == len(plan["phases"]) + 1,
         "actor mapping",
     )
+    for actor in plan.get("meter_paths", []):
+        node = tree.actors[actor]
+        meter = node.find_meter("progress")
+        check(meter is not None and meter.value == 0, node.node_path + " meter")
     events = Counter()
     for _, actor, kind in plan["steps"]:
         node = tree.actors[actor]
-        if kind == WRITE:
-            param = node.find_user_parameter(MARKER)
-            check(
-                param is not None and param.value == "unset", node.node_path + " marker"
-            )
+        if kind == "force":
+            event = node.find_event("ready")
+            check(event is not None and not event.value, node.node_path + " ready")
         if kind == "event":
             event = node.find_event(f"e{events[actor]}")
             check(event is not None and not event.value, node.node_path + " event")

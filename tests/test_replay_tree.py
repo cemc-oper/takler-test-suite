@@ -1,5 +1,6 @@
 import pytest
 
+from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build, verify_tree
 
 
@@ -19,3 +20,23 @@ def test_small_tree_has_repeatable_paths_and_declared_fields():
 def test_idle_leaf_is_reserved():
     with pytest.raises(ValueError, match="idle task"):
         build(SMALL, dict(SMOKE, phases=["new"] * 12))
+
+
+def test_extra_marker_on_an_unrelated_leaf_is_rejected():
+    tree = build(SMALL, SMOKE)
+    tree.idle.add_parameter(MARKER, "unset")
+    with pytest.raises(ValueError, match="unexpected marker"):
+        verify_tree(tree, SMALL, SMOKE)
+
+
+def test_specialist_targets_start_clear():
+    plan = SMALL_EPS["smoke-force"]
+    tree = build(SMALL, plan)
+    tree.actors[0].find_event("ready").value = True
+    with pytest.raises(ValueError, match="ready"):
+        verify_tree(tree, SMALL, plan)
+    plan = SMALL_EPS["smoke-progress"]
+    tree = build(SMALL, plan)
+    tree.actors[0].find_meter("progress").value = 1
+    with pytest.raises(ValueError, match="meter"):
+        verify_tree(tree, SMALL, plan)
