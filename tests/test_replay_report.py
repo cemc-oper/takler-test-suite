@@ -20,7 +20,11 @@ def test_resource_clock_changes_do_not_retime_operations(tmp_path):
         clock_delta_ms={"utc": -4000, "raw": -100},
     )
     for row in rows:
-        del row["utc"], row["raw"]
+        row["adjusted"] = row.pop("raw")
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert resource_summary(tmp_path)["clock_delta_ms"]["adjusted"] == -100
+    for row in rows:
+        del row["utc"], row["adjusted"]
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     assert resource_summary(tmp_path)["clock_delta_ms"] == {}
 

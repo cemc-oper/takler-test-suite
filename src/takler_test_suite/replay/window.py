@@ -3,10 +3,10 @@
 import asyncio
 import json
 from datetime import datetime, timezone
-from time import monotonic
 
 from .audit import audit_operations, audit_reads, audit_state, flash_peak, force_effects
 from .checkpoint import overlaps, validate_saved
+from .clock import CLOCK_NAME, monotonic
 from .driver import Operation, operations, read_operations, schedule, session
 from .environment import sample_resources
 from .faults import retire_attempt
@@ -71,6 +71,7 @@ async def run_window(
                 window=window,
                 variant=variant,
                 zero=zero,
+                clock=CLOCK_NAME,
                 seconds=plan["seconds"],
                 arrival="same_second",
                 utc=datetime.now(timezone.utc).isoformat(),
@@ -104,6 +105,14 @@ async def run_window(
                         fault=fault,
                         retired=retired,
                     )
+                    elapsed = monotonic() - zero
+                    timing = dict(
+                        clock=CLOCK_NAME,
+                        planned_s=plan["seconds"],
+                        elapsed_s=elapsed,
+                        drain_s=max(0, elapsed - plan["seconds"]),
+                    )
+                    evidence.record("replay_drained", **timing)
                 try:
                     ping = await finish_probe(
                         process, evidence.directory, zero, plan["seconds"]
@@ -124,6 +133,7 @@ async def run_window(
                 evidence.write_json("operations.json", ledger.export())
                 await asyncio.wait_for(sampling, 5)
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
+        results["timing"] = timing
         results["uncovered"] = {"label": plan["labels"]}
         audit_reads(plan, ledger, results)
         results["summary"] = ledger.summary()

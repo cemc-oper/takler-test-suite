@@ -4,10 +4,10 @@ import asyncio
 import math
 from collections import Counter
 from dataclasses import asdict
-from time import monotonic
 
 import grpc
 
+from .clock import monotonic, sleep_until
 from .driver import schedule
 from .faults import FAULTS, inject
 from .samples import CHILD, WRITE
@@ -139,6 +139,10 @@ class Ledger:
         )
 
 
+class _DrainExpired(Exception):
+    """The replay clock reached the fixed end of the drain interval."""
+
+
 async def replay(driver, plan, steps, ledger, *, drain=30, fault=None, retired=None):
     deadline = ledger.zero + plan["seconds"] + drain
 
@@ -153,14 +157,17 @@ async def replay(driver, plan, steps, ledger, *, drain=30, fault=None, retired=N
         else:
             await ledger.issue(op, driver.call)
 
-    timeout = asyncio.timeout(max(0, deadline - monotonic()))
+    async def cutoff():
+        await sleep_until(deadline)
+        raise _DrainExpired
+
     try:
-        async with timeout:
+        async with asyncio.TaskGroup() as tasks:
+            timer = tasks.create_task(cutoff())
             await schedule(steps, ledger.zero, send)
-            await asyncio.sleep(max(0, ledger.zero + plan["seconds"] - monotonic()))
-    except TimeoutError:
-        if not timeout.expired():
-            raise
+            await sleep_until(ledger.zero + plan["seconds"])
+            timer.cancel()
+    except* _DrainExpired:
         for row in ledger.rows.values():
             if row["outcome"] == "unsent":
                 row["reason"] = "cutoff"

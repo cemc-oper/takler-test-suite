@@ -33,7 +33,8 @@ def snapshot_inventory(view):
 class RpcTrace(grpc.UnaryUnaryClientInterceptor):
     """Record the wire boundary without persisting credentials or response bodies."""
 
-    def __init__(self):
+    def __init__(self, *, clock_ns=time.monotonic_ns):
+        self.clock_ns = clock_ns
         self.calls = []
         self.before_page = None
 
@@ -46,7 +47,7 @@ class RpcTrace(grpc.UnaryUnaryClientInterceptor):
         row = {
             "method": method,
             "request_hash": hashlib.sha256(request.json).hexdigest(),
-            "start_ns": time.monotonic_ns(),
+            "start_ns": self.clock_ns(),
             "reply_bytes": 0,
         }
         try:
@@ -68,7 +69,7 @@ class RpcTrace(grpc.UnaryUnaryClientInterceptor):
                     row["reset_scope"] = reset["reset_scope"]
             return response
         finally:
-            row["end_ns"] = time.monotonic_ns()
+            row["end_ns"] = self.clock_ns()
             self.calls.append(row)
 
     def evidence(self):

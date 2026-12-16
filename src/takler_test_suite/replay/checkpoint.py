@@ -3,11 +3,11 @@
 import asyncio
 import hashlib
 import stat
-from time import monotonic
 
 from takler.serialization.checkpoint import restore_checkpoint
 from takler.server.checkpoint import CheckpointManager
 
+from .clock import monotonic
 from .ledger import latency
 from .samples import CHILD, WRITE
 from .tree import MARKER

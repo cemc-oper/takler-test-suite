@@ -8,7 +8,7 @@ import platform
 import subprocess
 from importlib.metadata import version
 from pathlib import Path
-from time import CLOCK_MONOTONIC_RAW, clock_gettime, monotonic, time
+from time import monotonic as adjusted_clock, time
 
 import takler
 from takler.logging.backends import get_backend
@@ -16,6 +16,8 @@ from takler_core_native import takler_core_native as native
 
 from takler_test_suite.harness.capacity import descendants
 from takler_test_suite.paths import ROOT
+
+from .clock import CLOCK_NAME, monotonic
 
 
 def revision(root):
@@ -67,6 +69,7 @@ def environment():
         native_sha256=hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest(),
         python=platform.python_version(),
         kernel=platform.release(),
+        clock=CLOCK_NAME,
         machine=platform.machine(),
         logging_backend=logging_backend(),
         cpu=cpu,
@@ -82,10 +85,11 @@ async def sample_resources(directory, pid, stop):
         while not stop.is_set():
             started = monotonic()
             utc = time()
-            raw = clock_gettime(CLOCK_MONOTONIC_RAW)
+            adjusted = adjusted_clock()
             rows = await asyncio.to_thread(descendants, os.getpid(), server_pid=pid)
             stream.write(
-                json.dumps(dict(at=started, utc=utc, raw=raw, processes=rows)) + "\n"
+                json.dumps(dict(at=started, utc=utc, adjusted=adjusted, processes=rows))
+                + "\n"
             )
             stream.flush()
             try:

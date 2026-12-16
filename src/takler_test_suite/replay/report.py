@@ -69,7 +69,7 @@ def resource_summary(run):
         ),
         clock_delta_ms={
             clock: round(1000 * (rows[-1][clock] - rows[0][clock] - span), 3)
-            for clock in ("utc", "raw")
+            for clock in ("utc", "raw", "adjusted")
             if clock in rows[-1] and clock in rows[0]
         },
     )
@@ -156,6 +156,7 @@ def summary(run):
                 "takler_sha256",
                 "lock_sha256",
                 "logging_backend",
+                "clock",
             )
         },
         background_annotated=machine.get("background", "unknown") != "unknown",
@@ -181,6 +182,7 @@ def summary(run):
             for k in (
                 "balance",
                 "matched",
+                "timing",
                 "reads",
                 "uncovered",
                 "summary",

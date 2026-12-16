@@ -72,10 +72,22 @@ SCENARIO_REPLAY_WINDOW=smoke uv run --locked python -B run.py run CAP-005 --prof
 uv run --locked python -B -m takler_test_suite.replay.baseline
 ```
 
-**下列命令只在确认可运行十万树和长测后使用。** 每个日志级别按固定顺序串行运行 7 个配置，先预热，再测 3 轮，共 28 个原速窗口。每轮新起进程，根目录必须是源码外的新私有目录。用 `--window post-flash` 限定重排对照，或用 `--window post-busy` 限定保存对照。另测 WARNING 时指定新的目录和 `--level WARNING`。
+**下列命令只在确认可运行十万树和长测后使用。** 每个日志级别按固定顺序串行运行 7 个配置，先预热，再测 3 轮，共 28 个原速窗口。每轮新起进程，根目录必须是源码外的新私有目录。用 `--window post-flash` 限定重排对照，或用 `--window post-busy` 限定保存对照。
+
+先测默认的标准库日志。另测 Loguru 时使用独立的虚拟环境。`uv run` 可以保留先前安装的可选包，只切换 `--level` 无法确定实际日志后端。下面四个批次合计 64 个窗口，最后两批只重复单目标 Force 专项。按本机实际共载情况设置 `SCENARIO_REPLAY_BACKGROUND`。
 
 ```bash
-uv run --locked python -B -m takler_test_suite.replay.baseline --level INFO --execute --runs-dir "$HOME/.local/state/takler-test-suite/s1-info"
+umask 077
+root="$(mktemp -d)"
+export UV_PROJECT_ENVIRONMENT="$root/stdlib-venv"
+uv run --locked python -B -m takler_test_suite.replay.baseline --level INFO --execute --runs-dir "$root/info"
+uv run --locked python -B -m takler_test_suite.replay.baseline --level WARNING --execute --runs-dir "$root/warning"
+export UV_PROJECT_ENVIRONMENT="$root/loguru-venv"
+uv run --locked --group replay-log python -B -m takler_test_suite.replay.baseline --window eps-force --level INFO --execute --runs-dir "$root/loguru-force-info"
+uv run --locked --group replay-log python -B -m takler_test_suite.replay.baseline --window eps-force --level WARNING --execute --runs-dir "$root/loguru-force-warning"
+unset UV_PROJECT_ENVIRONMENT
 ```
 
-每轮校验版本、输入和清理。计划与逐轮结果见批次的 `plan.json` 和 `summary.json`。批次保留预热记录，配对仅统计实测轮。保存组至少需要三个实际重叠窗口。性能目标见[报告参考](reports.md)。
+逐批检查 `plan.json` 和 `summary.json`。对照试验先比对机器、版本、锁文件、原生绑定、样本校验值及日志后端。核对预热和计量的次序、`complete` 与每轮清理结果。配对仅统计同轮实测结果，保存组至少需要三个有实际交集的计量窗口。
+
+任何一轮业务失败、性能无法验证或实际保存交集不足都会使批次返回非零。业务失败的批次仍可能跑完计划。清理失败或环境漂移会中止批次。行为正确但响应超标的轮次保留 `missed`，需要单独检查[报告中的性能判据](reports.md#cap-005-回放报告)。

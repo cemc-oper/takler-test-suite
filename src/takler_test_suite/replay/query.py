@@ -11,10 +11,12 @@ from takler.server.protocol.takler_pb2_grpc import TaklerQueryStub
 from takler_test_suite.harness.capacity_query import ROUTES
 from takler_test_suite.harness.monitoring.windows import RpcTrace
 
+from .clock import monotonic_ns
+
 
 class Reader:
     def __init__(self, port):
-        self.trace = RpcTrace()
+        self.trace = RpcTrace(clock_ns=monotonic_ns)
         self.channel = grpc.intercept_channel(
             grpc.insecure_channel(
                 f"127.0.0.1:{port}",

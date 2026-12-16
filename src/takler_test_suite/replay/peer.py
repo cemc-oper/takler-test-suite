@@ -5,7 +5,6 @@ import json
 import os
 import socket
 import sys
-from time import monotonic
 
 from takler.core import NodeStatus
 from takler.logging import configure
@@ -13,6 +12,7 @@ from takler.server.grpc_transport import GrpcTransport
 from takler.server.scheduler import Scheduler
 
 from .checkpoint import TimedSave
+from .clock import monotonic
 from .environment import logging_backend
 from .eps import SMALL_EPS
 from .samples import WRITE, load

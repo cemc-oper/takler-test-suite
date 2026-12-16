@@ -1,8 +1,8 @@
 import asyncio
-from time import monotonic
 
 import pytest
 
+from takler_test_suite.replay.clock import monotonic
 from takler_test_suite.replay.driver import Operation
 from takler_test_suite.replay.ledger import Ledger, replay
 

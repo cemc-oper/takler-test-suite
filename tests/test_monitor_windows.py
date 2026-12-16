@@ -164,6 +164,21 @@ def test_transparent_retry_keeps_first_denial_in_ledger(tmp_path):
         assert ledger(evidence)[0]["rpcs"][0]["query_error"] == "resource_exhausted"
 
 
+def test_trace_accepts_a_shared_clock_for_rpc_boundaries():
+    samples = iter((1400, 1475))
+    trace = RpcTrace(clock_ns=lambda: next(samples))
+    response = SimpleNamespace(
+        code=lambda: grpc.StatusCode.OK, result=lambda: SimpleNamespace(json=b"{}")
+    )
+    trace.intercept_unary_unary(
+        lambda *_: response,
+        SimpleNamespace(method="/Query/ReadPage"),
+        SimpleNamespace(json=b"{}"),
+    )
+    assert trace.evidence()["rpc_ns"] == 75
+    assert trace.calls[0]["start_ns"] == 1400
+
+
 def test_trace_keeps_reset_scope_and_reason_from_the_wire():
     trace = RpcTrace()
     method = SimpleNamespace(method="/Query/ReadSince")

@@ -10,7 +10,6 @@ from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from itertools import count
-from time import monotonic
 
 import grpc
 from takler.server.protocol import takler_pb2 as pb
@@ -18,6 +17,7 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
 
+from .clock import sleep_until
 from .environment import logging_backend
 from .query import Workload
 from .samples import READS, WRITE
@@ -64,7 +64,7 @@ async def schedule(steps, zero, send):
 
     async def play(lane):
         for op, due in lane:
-            await asyncio.sleep(max(0, due - monotonic()))
+            await sleep_until(due)
             await send(op, due)
 
     async with asyncio.TaskGroup() as group:

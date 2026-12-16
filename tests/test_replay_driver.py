@@ -1,7 +1,7 @@
 import asyncio
 import os
-from time import monotonic
 
+from takler_test_suite.replay.clock import monotonic
 from takler_test_suite.replay.driver import Operation, schedule, session
 
 

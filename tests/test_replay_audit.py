@@ -70,8 +70,18 @@ def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
     )
     result = asyncio.run(run_window(evidence, "smoke", SMOKE))
     assert result["differences"] == []
+    timing = result["timing"]
+    assert timing["clock"] == "CLOCK_MONOTONIC_RAW"
+    assert timing["elapsed_s"] >= timing["planned_s"] == SMOKE["seconds"]
+    assert timing["drain_s"] == timing["elapsed_s"] - SMOKE["seconds"]
     assert result["reads"]["succeeded"] == 3
     assert result["reads"]["rpc_calls"] >= 5 and result["reads"]["reply_bytes"] > 0
+    operations = json.loads((evidence.directory / "operations.json").read_bytes())
+    for row in operations["operations"]:
+        assert row["due"] <= row["sent"] <= row["finished"]
+        if "dispatch" in row:
+            assert row["dispatch"] <= row["sent"]
+            assert row["receipt"]["rpcs"][-1]["end_ns"] / 1e9 <= row["finished"]
     assert result["balance"] == dict(
         incoming=4,
         new=2,
