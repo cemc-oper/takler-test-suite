@@ -5,6 +5,9 @@ import json
 import os
 import socket
 import sys
+from time import monotonic
+
+from takler.core import NodeStatus
 
 from takler.logging import configure
 from takler.server.grpc_transport import GrpcTransport
@@ -12,6 +15,37 @@ from takler.server.scheduler import Scheduler
 
 from .samples import load
 from .tree import SMALL, SMOKE, build
+
+
+async def fixture(scheduler, tree, request):
+    task = tree.actors[request["actor"]]
+    started = monotonic()
+    async with scheduler.query_state_lock:
+        scheduler.query_changes.begin()
+        try:
+            if (
+                request["kind"] != "submit"
+                or task.state.node_status != NodeStatus.queued
+            ):
+                raise ValueError("unexpected fixture command")
+            task.run()
+        finally:
+            scheduler.query_changes.end()
+            scheduler.version_store.flush()
+        version = scheduler.version_store.pin()
+        if (
+            not task.attempt_id
+            or task.try_no != 1
+            or task.state.node_status != NodeStatus.submitted
+        ):
+            raise ValueError("missing submission receipt")
+        return dict(
+            path=task.node_path,
+            attempt=task.attempt_id,
+            version=version.state_version,
+            service_started=started,
+            service_finished=monotonic(),
+        )
 
 
 async def serve(sock, window, level):
@@ -36,7 +70,14 @@ async def serve(sock, window, level):
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         # EOF also stops the peer if the driver disappears.
-        await reader.read()
+        while raw := await reader.readline():
+            request = json.loads(raw)
+            try:
+                result = await fixture(scheduler, tree, request)
+            except ValueError as error:
+                result = {"error": str(error)}
+            writer.write(json.dumps([request["seq"], result]).encode() + b"\n")
+            await writer.drain()
     finally:
         await transport.stop()
         scheduler.query_service.close()

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from itertools import count
 import os
 import socket
 import sys
@@ -52,10 +53,97 @@ async def schedule(steps, zero, send):
             group.create_task(play(lane))
 
 
+class Fixtures:
+    """Correlate fixture replies without serializing unrelated sends."""
+
+    def __init__(self, writer):
+        self.writer = writer
+        self.sequence = count()
+        self.pending = {}
+        self.closed = False
+
+    async def request(self, kind, actor, **fields):
+        if self.closed:
+            raise ConnectionError("Fixture channel closed")
+        seq = next(self.sequence)
+        reply = asyncio.get_running_loop().create_future()
+        self.pending[seq] = reply
+        try:
+            self.writer.write(
+                json.dumps(dict(seq=seq, kind=kind, actor=actor, **fields)).encode()
+                + b"\n"
+            )
+            await self.writer.drain()
+            return await asyncio.wait_for(reply, 20)
+        finally:
+            self.pending.pop(seq, None)
+
+    async def listen(self, reader):
+        try:
+            while raw := await reader.readline():
+                seq, value = json.loads(raw)
+                reply = self.pending.get(seq)
+                if reply is not None and not reply.done():
+                    reply.set_result(value)
+        finally:
+            self.closed = True
+            for reply in self.pending.values():
+                if not reply.done():
+                    reply.set_exception(ConnectionError("Fixture channel lost"))
+
+
 class Driver:
-    def __init__(self, channel, ready):
+    def __init__(self, channel, ready, fixtures):
+        self.fixtures = fixtures
+        self.attempts = {}
         self.ready = ready
         self.stub = TaklerServerStub(channel)
+
+    async def prepare(self, plan):
+        receipts = []
+        for actor, phase in enumerate(plan["phases"]):
+            if phase == "new":
+                continue
+            for kind in ("submit", "init") if phase == "active" else ("submit",):
+                op = Operation(f"prepare-{actor}-{kind}", 0, actor, kind)
+                receipt = await self.call(op)
+                receipts.append(dict(id=op.id, kind=kind, actor=actor, **receipt))
+                if receipt["flag"]:
+                    raise RuntimeError(f"Failed to prepare actor {actor}")
+        return receipts
+
+    async def call(self, op):
+        actor = op.actor
+        path = self.ready["paths"][actor]
+        if op.kind == "submit":
+            result = await self.fixtures.request("submit", actor)
+            if "error" in result:
+                return dict(flag=1, **result)
+            if result["path"] != path or actor in self.attempts:
+                raise RuntimeError(f"Unexpected submission for {actor}")
+            self.attempts[actor] = result["attempt"]
+            return dict(flag=0, **result)
+        attempt = self.attempts[actor]
+        child = pb.ChildCommandOptions(
+            node_path=path, source_task_path=path, attempt_id=attempt
+        )
+        if op.kind == "init":
+            rpc = self.stub.RunCommandInit(
+                pb.InitCommand(child_options=child, task_id=f"local{actor}"), timeout=20
+            )
+        elif op.kind == "event":
+            rpc = self.stub.RunCommandEvent(
+                pb.EventCommand(child_options=child, event_name=f"e{op.index}"),
+                timeout=20,
+            )
+        elif op.kind == "done":
+            rpc = self.stub.RunCommandComplete(
+                pb.CompleteCommand(child_options=child), timeout=20
+            )
+        else:
+            raise ValueError(op.kind)
+        reply = await rpc
+        return dict(flag=reply.flag, attempt=attempt, path=path, bytes=reply.ByteSize())
 
     async def ping(self):
         await self.stub.RunRequestPing(pb.PingRequest(), timeout=5)
@@ -103,9 +191,15 @@ async def session(directory, window="smoke", level="INFO"):
                     f"127.0.0.1:{ready['port']}",
                     options=(("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0)),
                 ) as channel:
-                    driver = Driver(channel, ready)
+                    fixtures = Fixtures(writer)
+                    driver = Driver(channel, ready, fixtures)
                     await driver.ping()
-                    yield driver
+                    listener = asyncio.create_task(fixtures.listen(reader))
+                    try:
+                        yield driver
+                    finally:
+                        listener.cancel()
+                        await asyncio.gather(listener, return_exceptions=True)
             finally:
                 writer.close()
                 await writer.wait_closed()
