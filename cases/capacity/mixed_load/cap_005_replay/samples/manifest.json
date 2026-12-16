@@ -5,6 +5,7 @@
   "sha256": {
     "shape.json": "328fc3116d046cbd3dd23a8b55539a0be8c80a92387f1aca13319cc21859501a",
     "post-busy.json": "f0cbed978df89260a8f8f9d6f3277dc0ed7b7a85c95c40962d108ef194321126",
-    "post-flash.json": "847a8fa3ee767cc22545699ecaee0ae1c020620f7fb56f5c6a804093453baddb"
+    "post-flash.json": "847a8fa3ee767cc22545699ecaee0ae1c020620f7fb56f5c6a804093453baddb",
+    "eps-force.json": "8f74aed9212d1b7150114bc2e0d6d3a002f51a119a75cfb5c7f3f11d95ab9ab5"
   }
 }

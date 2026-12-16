@@ -27,6 +27,9 @@ def audit_operations(plan, ledger, paths, attempts):
             path=receipt.get("path"),
             attempt=receipt.get("attempt"),
         )
+        if op.kind == "force":
+            expected.update(target=paths[actor] + ":ready", effect="applied")
+            actual.update(target=receipt.get("target"), effect=receipt.get("effect"))
         if op.kind == WRITE:
             expected.update(value=f"value-{actor}-{op.index}", published=True)
             actual.update(
@@ -34,7 +37,9 @@ def audit_operations(plan, ledger, paths, attempts):
                 published=receipt.get("version", -1)
                 > receipt.get("previous_version", 0),
             )
-        if expected != actual or not expected["attempt"]:
+        if expected != actual or (
+            plan["after"][actor] != "new" and not expected["attempt"]
+        ):
             differences.append(
                 dict(id=op.id, actor=actor, expected=expected, actual=actual)
             )
@@ -86,6 +91,8 @@ def audit_state(plan, ready, attempts, view, results):
         path = ready["paths"][op.actor]
         row = expected[path]
         last[path] = op.id
+        if op.kind == "force":
+            row["events"]["ready"] = True
         if op.kind == "event":
             row["events"][f"e{op.index}"] = True
         if op.kind == WRITE:

@@ -136,6 +136,19 @@ class Driver:
             return await asyncio.to_thread(self.readers.read, op)
         actor = op.actor
         path = self.ready["paths"][actor]
+        if op.kind == "force":
+            target = path + ":ready"
+            reply = await self.stub.RunCommandForce(
+                pb.ForceCommand(path=[target], state=pb.ForceCommand.set), timeout=20
+            )
+            item = reply.results[0] if len(reply.results) == 1 else None
+            return dict(
+                flag=reply.flag or (item.flag if item else 1),
+                path=path,
+                target=item.target if item else None,
+                effect=item.effect if item else None,
+                bytes=reply.ByteSize(),
+            )
         if op.kind == WRITE:
             marker = value if value is not None else f"value-{actor}-{op.index}"
             result = await self.fixtures.request(WRITE, actor, value=marker)

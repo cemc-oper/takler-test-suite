@@ -11,7 +11,9 @@ def test_detached_inputs(tmp_path):
     info, shape, plans = load(tmp_path)
     assert info["seed"] == 20261216
     assert shape["nodes"] == 112642
-    assert [len(p["phases"]) for p in plans.values()] == [915, 459]
+    assert [
+        len(p["phases"]) for name, p in plans.items() if name.startswith("post-")
+    ] == [915, 459]
     with (tmp_path / "post-flash.json").open("a") as f:
         f.write(" ")
     with pytest.raises(ValueError, match="post-flash.json.*SHA-256"):

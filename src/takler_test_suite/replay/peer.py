@@ -12,6 +12,7 @@ from takler.logging import configure
 from takler.server.grpc_transport import GrpcTransport
 from takler.server.scheduler import Scheduler
 
+from .eps import SMALL_EPS
 from .samples import WRITE, load
 from .tree import MARKER, SMALL, SMOKE, build
 
@@ -74,6 +75,8 @@ async def serve(sock, window, level):
     _, shape, plans = load()
     if window == "smoke":
         shape, plan = SMALL, SMOKE
+    elif window in SMALL_EPS:
+        shape, plan = SMALL, SMALL_EPS[window]
     else:
         plan = plans[window]
     tree = build(shape, plan)

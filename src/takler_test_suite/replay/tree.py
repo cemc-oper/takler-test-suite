@@ -86,6 +86,8 @@ def build(shape, plan, *, begin=True):
     for _, actor, kind in plan["steps"]:
         if kind == WRITE and actors[actor].find_user_parameter(MARKER) is None:
             actors[actor].add_parameter(MARKER, "unset")
+        if kind == "force":
+            actors[actor].add_event("ready")
         if kind == "event":
             actors[actor].add_event(f"e{counts[actor]}")
             counts[actor] += 1

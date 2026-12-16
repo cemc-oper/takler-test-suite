@@ -7,6 +7,8 @@ from pathlib import Path
 
 from takler_test_suite.paths import ROOT
 
+from .eps import EXPECTED, plan_for
+
 SAMPLES = ROOT / "cases/capacity/mixed_load/cap_005_replay/samples"
 SEED = 20261216
 CHILD = ("init", "done", "event")
@@ -185,17 +187,19 @@ def load(directory: Path = SAMPLES):
     hashes = manifest.get("sha256")
     check(
         isinstance(hashes, dict)
-        and set(hashes) == {f"{name}.json" for name in ("shape", *POST)},
+        and set(hashes) == {f"{name}.json" for name in ("shape", *POST, *EXPECTED)},
         "manifest.json sha256",
     )
     data = {}
-    for name in ("shape", *POST):
+    for name in ("shape", *POST, *EXPECTED):
         file = f"{name}.json"
         raw = (directory / file).read_bytes()
         try:
             value = json.loads(raw)
             if name == "shape":
                 validate_shape(value)
+            elif name in EXPECTED:
+                value = plan_for(name, value)
             else:
                 validate_plan(name, value)
             check(hashlib.sha256(raw).hexdigest() == hashes[file], "SHA-256")
