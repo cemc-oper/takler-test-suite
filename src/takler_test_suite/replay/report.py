@@ -6,13 +6,8 @@ import shlex
 from pathlib import Path
 
 
-def evaluate(window, results):
-    """Keep behavioral failures separate from proposed engineering targets."""
-    if results.get("observation") != "complete" or results.get("differences"):
-        return {"status": "unverified"}
-    if window.startswith("smoke"):
-        return {"status": "small_tree"}
-    channels = results.get("summary", {}).get("channels", {})
+def goals_ms(window):
+    """Use the same per-channel limits for live reports and offline comparisons."""
     goals = {"local_write": {"p95": 500, "p99": 1000}}
     if window in ("post-busy", "post-flash", "eps-progress"):
         goals["child"] = {"p95": 500, "p99": 1000}
@@ -20,6 +15,17 @@ def evaluate(window, results):
         goals["ping"] = {"p99": 1000}
     if window == "eps-reads":
         goals["query"] = {"p99": 1000}
+    return goals
+
+
+def evaluate(window, results):
+    """Keep behavioral failures separate from proposed engineering targets."""
+    if results.get("observation") != "complete" or results.get("differences"):
+        return {"status": "unverified"}
+    if window.startswith("smoke"):
+        return {"status": "small_tree"}
+    channels = results.get("summary", {}).get("channels", {})
+    goals = goals_ms(window)
     exceeded = []
     small_samples = []
     for name, limits in goals.items():

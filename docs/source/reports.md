@@ -174,3 +174,23 @@ PYTHONPATH=src python3 -B -m takler_test_suite.replay.export --table latency "$B
 - `latency.csv` 每个非空通道一行。四类时长各保留样本数、p50、p95、p99、最大值。空白表示未提供或不适用。`child_peak`、`ping_peak` 和 `save_*` 都是原有请求的子集，不能叠加到首次请求总数。`retries` 行单列重试，读取内部重试另见 `read_retries` 列。延迟包含有结束记录的失败操作，应结合结果计数判读。
 
 两张表以 `run` 关联。分享时另附版本、样本哈希和测量条件。私有记录保留逐项时间与差异，导出只选汇总字段。
+
+## 对比 CAP-005 的相同轮次
+
+将 `BEFORE` 和 `AFTER` 分别设为含 `trials.csv` 与 `latency.csv` 的导出目录。先用私有计划核对样本哈希、时钟、运行顺序、环境和版本差异。导出表没有这些元数据。以下命令仅依赖 Python 标准库。
+
+```bash
+umask 077
+diffs="$(mktemp -d)"
+for table in trials latency
+do
+    PYTHONPATH=src python3 -B -m takler_test_suite.replay.compare --table "$table" "$BEFORE" "$AFTER" > "$diffs/$table-comparison.csv"
+done
+PYTHONPATH=src python3 -B -m takler_test_suite.replay.compare --table pairs "$AFTER" > "$diffs/pairs.csv"
+```
+
+工具检查每种配置有一次预热和三次正式运行。在各自版本内按 `run` 核对通道，在两个版本间按后端、等级、窗口、干扰类型、正式轮次和通道匹配。重复记录、缺失目标通道、普通通道样本量不一致或判定与计数冲突时退出，不输出部分表格。实际保存交集与重试的样本量可以变化，跨版本表仍要求两边都有相同的通道。原始记录有缺项时先核查原始报告。
+
+- `trials` 给出逐轮行为和性能判定、差异数、重排、保存、超时事件状态与排空时间。`latency` 比较各通道首次结果、计划至完成的分位数和最大值、读流量与重试。
+- `pairs` 只接收一个目录，将同轮普通组与重排或保存组的共有通道配对。保存期间的特定请求与普通组同编号请求的对照，还需从私有操作记录核对交集。
+- `delta_` 是 `after_` 减 `before_`。不适用或缺少测量时留空。`target` 按通道判定，`no_goal` 表示没有独立延迟门限。行为失败窗口的目标通道保留 `unverified`。判读延迟时同时查看样本数、未发与超时，不能把超时耗时当成成功响应。
