@@ -60,11 +60,41 @@ def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
         complete=2,
         outgoing=4,
         states=dict(complete=2, active=2, submitted=2),
+        distinct_attempts=6,
     )
     view = json.loads((evidence.directory / "observed.json").read_bytes())
     assert view["nodes"] == 16
     assert len(view["selected"]) == 7
     assert sum(n["tries"] for n in view["selected"].values()) == 6
+
+
+def test_two_matching_receipts_must_not_share_one_execution_identity():
+    from takler_test_suite.replay.audit import audit_state
+
+    plan = dict(
+        phases=["active", "new"],
+        after=["active", "submitted"],
+        steps=[[0, 1, "submit"]],
+    )
+    ready = dict(paths=["/a", "/b"], idle="/idle", nodes=3)
+    fields = dict(events={}, meters={}, parameters={})
+    view = dict(
+        nodes=4,
+        selected={
+            "/a": dict(status="active", attempt="same", tries=1, **fields),
+            "/b": dict(status="submitted", attempt="same", tries=1, **fields),
+            "/idle": dict(status="queued", attempt=None, tries=0, **fields),
+        },
+    )
+    result = dict(matched={"submit": 1}, differences=[])
+    audit_state(plan, ready, {0: "same", 1: "same"}, view, result)
+    assert result["balance"]["distinct_attempts"] == 1
+    (error,) = result["differences"]
+    assert (error["id"], error["actor"], error["actual"]) == (
+        "step-0",
+        1,
+        {"also_used_by": 0},
+    )
 
 
 def test_post_read_loads_preserve_offsets_and_cursor_lanes():

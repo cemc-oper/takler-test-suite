@@ -141,6 +141,7 @@ def audit_state(plan, ready, attempts, view, results):
         status="queued", attempt=None, tries=0, events={}, meters={}, parameters={}
     )
     states = Counter()
+    owners = {}
     for path, wanted in expected.items():
         actual = view["selected"].get(path)
         # A later Complete cannot be the source of an earlier marker or event.
@@ -158,6 +159,20 @@ def audit_state(plan, ready, attempts, view, results):
             )
         if actual and path != ready["idle"]:
             states[actual["status"]] += 1
+            if attempt := actual.get("attempt"):
+                actor = actor_by_path[path]
+                first = owners.setdefault(attempt, actor)
+                if first != actor:
+                    differences.append(
+                        dict(
+                            id=sources.get((path, "attempt"), "boundary"),
+                            stage="public_state",
+                            actor=actor,
+                            field="attempt",
+                            expected="distinct execution identity",
+                            actual={"also_used_by": first},
+                        )
+                    )
     if view["nodes"] != ready["nodes"] + 1:
         differences.append(
             dict(id="tree-size", expected=ready["nodes"] + 1, actual=view["nodes"])
@@ -171,6 +186,7 @@ def audit_state(plan, ready, attempts, view, results):
         complete=states["complete"],
         outgoing=outgoing,
         states=dict(states),
+        distinct_attempts=len(owners),
     )
     if incoming + new != outgoing + states["complete"]:
         differences.append(
