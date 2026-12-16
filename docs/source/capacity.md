@@ -61,3 +61,21 @@ SCENARIO_MONITOR_CONFIG="$PWD/assets/monitoring.toml" \
 | `report.json`、`process-intervals.json` | 用例结果、作业退出和服务清理 |
 
 checkpoint 的文件创建和重命名事件给出从外部观测到的写入区间。测量时区分摘要可用、根详情可用和 TUI 首屏。共享主机上的响应时间受同机负载影响，RSS 汇总也可能重复计算共享页。通用报告字段见[运行报告与证据](reports.md)，归档前按[排错与清理](troubleshooting.md)检查本轮运行证据。
+
+## CAP-005 合成窗口回放
+
+默认使用 12 叶小树，具体选项见[场景参考](_generated/cases/cap-005.md)。以下命令依次校验输入、执行小树回放和预览基线计划。
+
+```bash
+PYTHONPATH=src python3 -B -m takler_test_suite.replay.samples
+SCENARIO_REPLAY_WINDOW=smoke uv run --locked python -B run.py run CAP-005 --profile local
+uv run --locked python -B -m takler_test_suite.replay.baseline
+```
+
+**下列命令只在确认可运行十万树和长测后使用。** 每个日志级别按固定顺序串行运行 7 个配置，先预热，再测 3 轮，共 28 个原速窗口。每轮新起进程，根目录必须是源码外的新私有目录。用 `--window post-flash` 限定重排对照，或用 `--window post-busy` 限定保存对照。另测 WARNING 时指定新的目录和 `--level WARNING`。
+
+```bash
+uv run --locked python -B -m takler_test_suite.replay.baseline --level INFO --execute --runs-dir "$HOME/.local/state/takler-test-suite/s1-info"
+```
+
+每轮校验版本、输入和清理。计划与逐轮结果见批次的 `plan.json` 和 `summary.json`。批次保留预热记录，配对仅统计实测轮。保存组至少需要三个实际重叠窗口。性能目标见[报告参考](reports.md)。

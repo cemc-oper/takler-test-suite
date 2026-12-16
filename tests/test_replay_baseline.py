@@ -45,3 +45,42 @@ def test_source_fingerprint_changes_when_code_changes(tmp_path):
     first = source_digest(tmp_path)
     module.write_text("a=2")
     assert first != source_digest(tmp_path)
+
+
+def test_serial_summary_uses_only_finished_measurements(tmp_path, monkeypatch):
+    machine = {"versions": {"takler": "test"}}
+    inputs = baseline.load()[0]
+    monkeypatch.setattr(baseline, "environment", lambda: machine)
+    monkeypatch.setattr(baseline.os, "umask", lambda mask: None)
+
+    def fake_trial(root, item):
+        run = root / ("cap-005-" + root.name[:2])
+        run.mkdir(parents=True)
+        for name, value in {
+            "environment": dict(environment=machine, **item),
+            "inputs": inputs,
+            "report": dict(
+                case_id="CAP-005",
+                run_id=run.name,
+                result="passed",
+                cleanup=dict(port_free=True, exit_expected=True),
+            ),
+            "ping-cleanup": dict(returncode=0),
+            "replay-cleanup": dict(port_free=True, fixture_closed=True, returncode=0),
+            "reconciliation": dict(
+                observation="complete", differences=[], summary={"channels": {}}
+            ),
+        }.items():
+            (run / f"{name}.json").write_text(json.dumps(value))
+        return 0
+
+    monkeypatch.setattr(baseline, "run_trial", fake_trial)
+    root = tmp_path / "mock"
+    assert (
+        baseline.main(["--execute", "--runs-dir", str(root), "--window", "post-flash"])
+        == 1
+    )
+    data = json.loads((root / "summary.json").read_bytes())
+    assert data["complete"] and data["planned"] == 8 and len(data["pairs"]) == 3
+    assert data["trials"][0]["performance"]["status"] == "unverified"
+    assert "SCENARIO_REPLAY_VARIANT=requeue" in data["trials"][1]["command"]

@@ -128,3 +128,11 @@ exe-001-abcd1234/
 运行目录默认保留。确认本轮服务、受控作业和查询探针已收尾，监听端口已释放，并已归档所需证据后，再删除明确选定的目录。
 
 原始 checkpoint、`private-*`、`security/`、`connect.yaml`、生成的作业脚本和提交文件可能包含测试凭据或本地路径。运行目录应保持私有；共享报告前只选择必要文件并检查敏感内容。详细清理核对见[排错与清理](troubleshooting.md#清理与归档)。
+
+## CAP-005 回放报告
+
+用 `uv run --locked python -B -m takler_test_suite.replay.report "$RUN_DIR"` 打印单轮摘要。摘要保留运行编号、输入摘要、版本、差异编号、逻辑读与实际 RPC 数、返回字节数、跨窗平衡和清理结果。私有的逐项回执、后台活动原文和检查点内容不随摘要输出。
+
+`checks.performance` 与行为结果分开。小树记为 `small_tree`，观察中断、失败或缺样记为 `unverified`。原速窗口的建议工程目标按计划至回复计算。子命令和本机预声明变量分别要求 p95 不超过 500 ms、p99 不超过 1,000 ms。独立 Ping 和进度点读的 p99 目标为 1,000 ms。只对 `goals_ms` 列出的通道判定 `met` 或 `missed`，保留超标数值。Force、全量重建和重排本身没有设定响应门限。少于 100 个样本的目标通道单列。
+
+`operations.json` 中的 due、sent、finished 为本机单调秒。查询将工作线程分发时刻另记为 dispatch。延迟按计划到发送、发送到完成、计划到完成分别计算 p50、p95、p99 和最大值，单位为毫秒。进程内服务操作另列 service_ms。未发、拒绝、超时、结果未知和无效回复分别计数。重试关联原操作，保留第一次的结果。Label 只列未覆盖。检查点的 overlap、possible_overlap、outside 和 unsent 分别表示实际重叠、可能重叠、无重叠和未发送。

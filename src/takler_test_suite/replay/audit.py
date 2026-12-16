@@ -29,6 +29,15 @@ def audit_operations(plan, ledger, paths, attempts):
             path=receipt.get("path"),
             attempt=receipt.get("attempt"),
         )
+        if op.kind == "init":
+            expected["task_id"] = f"local{actor}"
+            actual["task_id"] = receipt.get("task_id")
+        if op.kind == "event":
+            expected["event"] = f"e{op.index}"
+            actual["event"] = receipt.get("event")
+        if op.kind == "meter":
+            expected["progress"] = op.index + 1
+            actual["progress"] = receipt.get("progress")
         if op.kind == "force":
             expected.update(target=paths[actor] + ":ready", effect="applied")
             actual.update(target=receipt.get("target"), effect=receipt.get("effect"))

@@ -1,7 +1,7 @@
 """CAP-005：合成高峰回放与跨窗核对。
 
-投放前校验两段 POST 输入。默认通过本机服务加载 12 叶合成树，
-公开快照的路径、初始状态、预声明变量和事件须匹配，且没有提交作业。
+校验合成输入，在独立本机服务上按绝对时刻回放，默认使用 12 叶小树。
+逐项核对回执、公开末态和跨窗平衡，确认本轮服务和观察进程均已退出。
 """
 
 import asyncio
@@ -12,6 +12,7 @@ from takler_test_suite.harness.runtime import EnvironmentBlocked, require
 from takler_test_suite.replay.environment import environment
 from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.faults import FAULTS
+from takler_test_suite.replay.report import evaluate
 from takler_test_suite.replay.samples import load
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
 from takler_test_suite.replay.window import interference, run_window
@@ -101,6 +102,11 @@ def run(evidence, service):
     evidence.record_checks(
         window=service.replay_window,
         load_nodes=len(nodes),
+        variant=service.variant,
+        level=service.replay_level,
+        performance=evaluate(service.replay_window, result),
+        balance=result["balance"],
+        reads=result["reads"],
         matched=result["matched"],
         differences=len(result["differences"]),
         uncovered=result["uncovered"],

@@ -11,6 +11,7 @@ from pathlib import Path
 from takler_test_suite.paths import ROOT
 
 from .environment import environment
+from .report import compare, summary
 from .samples import load
 
 CONFIGURATIONS = (
@@ -98,6 +99,7 @@ def main(argv=None):
         + "\n"
     )
     failed = False
+    rows = []
     for i, item in enumerate(plan):
         if environment() != machine or load()[0] != inputs:
             raise RuntimeError("Version, environment or input changed during baseline")
@@ -109,6 +111,15 @@ def main(argv=None):
         if len(reports) != 1:
             raise RuntimeError("Missing trial report")
         run = reports[0].parent
+        rows.append(dict(summary(run), round=item["round"], warmup=item["warmup"]))
+        failed |= rows[-1]["performance"]["status"] == "unverified"
+        aggregate = compare(rows)
+        aggregate.update(planned=len(plan), complete=len(rows) == len(plan))
+        temporary = root / "summary.tmp"
+        temporary.write_text(json.dumps(aggregate, indent=2) + "\n")
+        temporary.replace(root / "summary.json")
+        if not all(rows[-1]["cleanup"].values()):
+            raise RuntimeError("Unsafe to continue after failed cleanup")
         recorded = json.loads((run / "environment.json").read_bytes())
         if (
             recorded["environment"] != machine
@@ -116,11 +127,11 @@ def main(argv=None):
             or any(recorded[key] != item[key] for key in ("level", "window", "variant"))
         ):
             raise RuntimeError("Trial differs from frozen configuration")
-        if not (run / "replay-cleanup.json").is_file():
-            raise RuntimeError("Missing replay cleanup")
-        cleanup = json.loads((run / "replay-cleanup.json").read_bytes())
-        if cleanup["forced"] or not cleanup["port_free"] or cleanup["returncode"] != 0:
-            raise RuntimeError("Unsafe to continue after failed cleanup")
+    if (
+        any(t["variant"] == "checkpoint" for t in plan)
+        and aggregate["observed_checkpoint_windows"] < 3
+    ):
+        failed = True
     return int(failed)
 
 

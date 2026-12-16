@@ -182,21 +182,26 @@ class Driver:
         child = pb.ChildCommandOptions(
             node_path=path, source_task_path=path, attempt_id=attempt
         )
+        fields = {}
         if op.kind == "init":
+            fields["task_id"] = f"local{actor}"
             rpc = self.stub.RunCommandInit(
-                pb.InitCommand(child_options=child, task_id=f"local{actor}"), timeout=20
+                pb.InitCommand(child_options=child, task_id=fields["task_id"]),
+                timeout=20,
             )
         elif op.kind == "event":
+            fields["event"] = f"e{op.index}"
             rpc = self.stub.RunCommandEvent(
-                pb.EventCommand(child_options=child, event_name=f"e{op.index}"),
+                pb.EventCommand(child_options=child, event_name=fields["event"]),
                 timeout=20,
             )
         elif op.kind == "meter":
+            fields["progress"] = op.index + 1
             rpc = self.stub.RunCommandMeter(
                 pb.MeterCommand(
                     child_options=child,
                     meter_name="progress",
-                    meter_value=str(op.index + 1),
+                    meter_value=str(fields["progress"]),
                 ),
                 timeout=20,
             )
@@ -207,7 +212,13 @@ class Driver:
         else:
             raise ValueError(op.kind)
         reply = await rpc
-        return dict(flag=reply.flag, attempt=attempt, path=path, bytes=reply.ByteSize())
+        return dict(
+            flag=reply.flag,
+            attempt=attempt,
+            path=path,
+            bytes=reply.ByteSize(),
+            **fields,
+        )
 
     async def ping(self):
         await self.stub.RunRequestPing(pb.PingRequest(), timeout=5)
