@@ -87,12 +87,16 @@ def audit_state(plan, ready, attempts, view, results):
             meters={},
             parameters={},
         )
+    for actor in plan.get("meter_paths", []):
+        expected[ready["paths"][actor]]["meters"]["progress"] = 0
     for op in operations(plan):
         path = ready["paths"][op.actor]
         row = expected[path]
         last[path] = op.id
         if op.kind == "force":
             row["events"]["ready"] = True
+        if op.kind == "meter":
+            row["meters"]["progress"] = op.index + 1
         if op.kind == "event":
             row["events"][f"e{op.index}"] = True
         if op.kind == WRITE:

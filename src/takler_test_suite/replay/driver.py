@@ -55,6 +55,8 @@ async def schedule(steps, zero, send):
     lanes = defaultdict(list)
     for op in steps:
         lane = op.actor if op.actor is not None else op.id
+        if op.kind == "query":
+            lane = ("query", op.index % 8)
         if op.kind == "sync":
             lane = ("cursor", op.index)
         lanes[lane].append((op, zero + op.offset))
@@ -132,7 +134,7 @@ class Driver:
         return receipts
 
     async def call(self, op, *, value=None, attempt_override=None):
-        if op.kind in READS:
+        if op.kind in READS or op.kind == "query":
             return await asyncio.to_thread(self.readers.read, op)
         actor = op.actor
         path = self.ready["paths"][actor]
@@ -172,6 +174,15 @@ class Driver:
         elif op.kind == "event":
             rpc = self.stub.RunCommandEvent(
                 pb.EventCommand(child_options=child, event_name=f"e{op.index}"),
+                timeout=20,
+            )
+        elif op.kind == "meter":
+            rpc = self.stub.RunCommandMeter(
+                pb.MeterCommand(
+                    child_options=child,
+                    meter_name="progress",
+                    meter_value=str(op.index + 1),
+                ),
                 timeout=20,
             )
         elif op.kind == "done":

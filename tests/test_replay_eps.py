@@ -24,3 +24,28 @@ def test_force_targets_are_distinct_and_do_not_use_child_event(tmp_path):
     result = smoke(tmp_path, "smoke-force")
     assert result["matched"] == {"force": 3, "alter_add_variable": 1}
     assert "child" not in result["summary"]["channels"]
+
+
+def test_meter_hot_path_and_public_end_values(tmp_path):
+    from collections import Counter
+
+    plan = load()[2]["eps-progress"]
+    actors = Counter(a for _, a, k in plan["steps"] if k == "meter")
+    assert (
+        len(actors) == 30 and sum(actors.values()) == 315 and max(actors.values()) == 20
+    )
+    assert len(plan["steps"]) == 328
+    result = smoke(tmp_path, "smoke-progress")
+    assert result["matched"]["meter"] == 7
+    assert result["balance"]["outgoing"] == 3
+
+
+def test_point_queries_read_only_the_selected_meter(tmp_path):
+    from collections import Counter
+
+    plan = load()[2]["eps-reads"]
+    assert len(plan["reads"]) == 2556 and len(plan["steps"]) == 287
+    assert Counter(k for _, k in plan["reads"])["query"] == 2509
+    result = smoke(tmp_path, "smoke-reads")
+    assert result["reads"]["succeeded"] == 9
+    assert result["reads"]["by_kind"]["query"] == 6

@@ -82,6 +82,8 @@ def build(shape, plan, *, begin=True):
     rng.shuffle(leaves)
     check(len(leaves) > len(plan["phases"]), "idle task")
     actors = leaves[: len(plan["phases"])]
+    for actor in plan.get("meter_paths", []):
+        actors[actor].add_meter("progress", 0, 100)
     counts = Counter()
     for _, actor, kind in plan["steps"]:
         if kind == WRITE and actors[actor].find_user_parameter(MARKER) is None:

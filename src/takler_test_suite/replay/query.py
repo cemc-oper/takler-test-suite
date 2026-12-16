@@ -81,9 +81,19 @@ class Workload:
     def __init__(self, ready):
         self.ready = ready
         self.cursors = {}
+        self.points = {}
         self.warmup = []
 
     def prepare(self, steps):
+        for index in sorted({op.index % 8 for op in steps if op.kind == "query"}):
+            reader = Reader(self.ready["port"])
+            self.points[index] = reader
+            view = reader.client.read_snapshot(
+                scope_path=self.ready["paths"][0], depth=0
+            )
+            self.warmup.append(
+                dict(point=index, version=view.revision, **reader.trace.evidence())
+            )
         for index in sorted({op.index for op in steps if op.kind == "sync"}):
             reader = Reader(self.ready["port"])
             self.cursors[index] = reader
@@ -95,12 +105,37 @@ class Workload:
             )
 
     def read(self, op):
-        reader = (
-            self.cursors[op.index] if op.kind == "sync" else Reader(self.ready["port"])
-        )
+        if op.kind == "sync":
+            reader = self.cursors[op.index]
+        elif op.kind == "query":
+            reader = self.points[op.index % 8]
+        else:
+            reader = Reader(self.ready["port"])
         reader.trace.calls = []
         info = {}
         try:
+            if op.kind == "query":
+                path = self.ready["paths"][0]
+                view = reader.client.current
+                try:
+                    detail = reader.client.read_detail(view, path, ["runtime"])
+                except QueryResponseError as error:
+                    if error.code not in {"snapshot_expired", "stale_identity"}:
+                        raise
+                    info["reset"] = error.code
+                    view = reader.client.read_snapshot(scope_path=path, depth=0)
+                    detail = reader.client.read_detail(view, path, ["runtime"])
+                meters = detail.groups.runtime.meters
+                if meters != [{"name": "progress", "value": 0}]:
+                    raise ValueError("Wrong live meter value")
+                return dict(
+                    flag=0,
+                    path=path,
+                    meter=0,
+                    as_of=detail.as_of,
+                    **info,
+                    **reader.trace.evidence(),
+                )
             if op.kind == "news":
                 view = reader.client.read_snapshot(scope_path="/", depth=0)
                 info = dict(version=view.revision, nodes=len(view.nodes))
@@ -147,9 +182,9 @@ class Workload:
             )
             return dict(flag=1, error=code, **reader.trace.evidence())
         finally:
-            if op.kind != "sync":
+            if op.kind not in ("sync", "query"):
                 reader.channel.close()
 
     def close(self):
-        for reader in self.cursors.values():
+        for reader in (*self.cursors.values(), *self.points.values()):
             reader.channel.close()

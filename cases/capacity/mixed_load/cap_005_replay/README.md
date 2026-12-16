@@ -25,3 +25,5 @@
 POST 的 news 用根节点深度 0 的摘要版本，sync 使用预热的独立增量游标，同秒的第二个 sync 使用第二个游标。叶范围失效计入 `invalidated_scopes`，不把这些旧范围作为末态证据。sync_full 独立流式重建摘要、运行时和参数，核对固定版本、节点数、结束标志和摘要。最终对账另取公开快照。每次读保留逻辑时刻及实际 RPC 的时刻、返回 QueryDocument 字节数和游标重置，预热与末态读取不计入窗口。
 
 `SCENARIO_REPLAY_WINDOW=smoke-force` 用三个具名目标验证 Force Set 与作业 Event 分账。原速 `eps-force` 包含 620 个独立目标和 8 个写入时刻。INFO 下单目标控制可能阻塞全树，超时、未发与未通过结果应原样保留。
+
+`smoke-progress` 和 `smoke-reads` 分别验证进度更新和进度点读。对应的 `eps-progress`、`eps-reads` 是独立的十万叶 60 秒专项。它们仅保留各自的目标操作和变量时序，进度更新的 30 个合成任务与查询窗的单个合成热点互相独立。点读使用任务范围的运行时详情。
