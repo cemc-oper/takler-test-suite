@@ -2,14 +2,14 @@
 
 import asyncio
 import json
-from itertools import count
 import os
 import socket
-import sys
 import subprocess
+import sys
 from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from itertools import count
 from time import monotonic
 
 import grpc
@@ -18,8 +18,8 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
 
-from .samples import WRITE, READS
 from .query import Workload
+from .samples import READS, WRITE
 
 
 @dataclass(frozen=True)

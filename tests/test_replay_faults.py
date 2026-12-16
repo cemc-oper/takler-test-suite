@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from takler_test_suite.harness.runtime import Evidence
 from takler_test_suite.harness.catalog import load_catalog
+from takler_test_suite.harness.runtime import Evidence
 from takler_test_suite.paths import ROOT
 from takler_test_suite.replay.tree import SMOKE
 from takler_test_suite.replay.window import run_window

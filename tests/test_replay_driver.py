@@ -104,6 +104,7 @@ def test_fixture_publishes_each_marker_at_its_own_offset(tmp_path):
 
 def test_interrupted_driver_closes_owned_resources(tmp_path):
     import json
+
     import pytest
 
     async def run():
@@ -123,6 +124,7 @@ def test_interrupted_driver_closes_owned_resources(tmp_path):
 def test_early_service_exit_interrupts_the_client(tmp_path):
     import json
     import signal
+
     import pytest
 
     async def run():
@@ -140,6 +142,7 @@ def test_early_service_exit_interrupts_the_client(tmp_path):
 
 def test_startup_timeout_reaps_the_child(tmp_path):
     import json
+
     import pytest
 
     async def run():

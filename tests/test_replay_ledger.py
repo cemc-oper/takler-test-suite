@@ -74,3 +74,18 @@ def test_failure_classes_and_retry_accounting():
             await ledger.issue(steps[1], call)
 
     asyncio.run(run())
+
+
+def test_query_deadline_is_distinct_from_application_refusal():
+    op = Operation("read", 0, None, "sync")
+    ledger = Ledger([op], monotonic())
+
+    async def timeout(op):
+        return dict(
+            flag=1, outcome="timeout", rpcs=[dict(start_ns=int(monotonic() * 1e9))]
+        )
+
+    asyncio.run(ledger.issue(op, timeout))
+    row = ledger.rows["read"]
+    assert row["outcome"] == "timeout"
+    assert row["dispatch"] <= row["sent"] <= row["finished"]

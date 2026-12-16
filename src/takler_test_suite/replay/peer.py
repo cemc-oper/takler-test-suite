@@ -12,6 +12,7 @@ from takler.logging import configure
 from takler.server.grpc_transport import GrpcTransport
 from takler.server.scheduler import Scheduler
 
+from .checkpoint import TimedSave
 from .eps import SMALL_EPS
 from .samples import WRITE, load
 from .tree import MARKER, SMALL, SMOKE, build
@@ -70,7 +71,6 @@ async def fixture(scheduler, tree, request):
 
 
 async def save(scheduler, writer, seq):
-    from .checkpoint import TimedSave
 
     manager = TimedSave(scheduler.bunch, checkpoint_file="replay.check")
     result = await manager.once(scheduler)
@@ -115,6 +115,8 @@ async def serve(sock, window, level):
                     result = {"error": str(error)}
                 writer.write(json.dumps([request["seq"], result]).encode() + b"\n")
                 await writer.drain()
+                # Buffered fixture bursts must not monopolize the gRPC event loop.
+                await asyncio.sleep(0)
     finally:
         await transport.stop()
         scheduler.query_service.close()

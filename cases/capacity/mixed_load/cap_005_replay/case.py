@@ -4,16 +4,16 @@
 公开快照的路径、初始状态、预声明变量和事件须匹配，且没有提交作业。
 """
 
-import os
 import asyncio
+import os
 
 from takler_test_suite.harness.online import snapshot, write_definition
-from takler_test_suite.harness.runtime import require, EnvironmentBlocked
-from takler_test_suite.replay.samples import load
+from takler_test_suite.harness.runtime import EnvironmentBlocked, require
 from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.faults import FAULTS
-from takler_test_suite.replay.window import run_window, interference
+from takler_test_suite.replay.samples import load
 from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
+from takler_test_suite.replay.window import interference, run_window
 
 
 def prepare(evidence, service):

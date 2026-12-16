@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from time import monotonic
 
 from .audit import audit_operations, audit_reads, audit_state, flash_peak
-from .driver import Operation, operations, session, read_operations, schedule
 from .checkpoint import overlaps, validate_saved
-from .probe import monitor, finish_probe, ping_plan
-from .query import observe
+from .driver import Operation, operations, read_operations, schedule, session
 from .faults import retire_attempt
 from .ledger import Ledger, replay
+from .probe import finish_probe, monitor, ping_plan
+from .query import observe
 
 
 def interference(window, variant):
@@ -36,7 +36,8 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
 
     if fault and window != "smoke":
         raise ValueError("Faults require the small tree")
-    steps = operations(plan) + read_operations(plan) + interference(window, variant)
+    controls = interference(window, variant)
+    steps = operations(plan) + read_operations(plan)
     saving = variant == "checkpoint"
     async with session(
         evidence.directory, window, shutdown=135 if saving else 10
@@ -44,7 +45,9 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
         async with asyncio.timeout(90):
             retired = await retire_attempt(driver) if fault == "stale" else None
             prepared = await driver.prepare(plan)
-            await asyncio.to_thread(driver.readers.prepare, steps)
+            await asyncio.to_thread(
+                driver.readers.prepare, steps, plan["phases"], driver.attempts
+            )
         evidence.write_json(
             "preparation.json",
             dict(
@@ -59,7 +62,7 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
             evidence.directory, driver.ready["port"], window in ("post-flash", "smoke")
         ) as process:
             zero = monotonic() + 0.2
-            ledger = Ledger(steps, zero)
+            ledger = Ledger(steps + controls, zero)
             evidence.record(
                 "replay",
                 window=window,
@@ -81,7 +84,7 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
                     if saving:
                         tasks.create_task(
                             schedule(
-                                steps[-1:],
+                                controls,
                                 zero,
                                 lambda op, due: ledger.issue(op, driver.call),
                             )
@@ -89,12 +92,24 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
                     await replay(
                         driver,
                         plan,
-                        steps[:-1] if saving else steps,
+                        steps if saving else steps + controls,
                         ledger,
                         fault=fault,
                         retired=retired,
                     )
-                ping = await finish_probe(process, evidence.directory)
+                try:
+                    ping = await finish_probe(process, evidence.directory)
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    RuntimeError,
+                    TimeoutError,
+                ) as error:
+                    ping = {
+                        "outcomes": {"interrupted": 1},
+                        "error": type(error).__name__,
+                    }
             finally:
                 evidence.write_json("operations.json", ledger.export())
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
@@ -143,8 +158,15 @@ async def run_window(evidence, window, plan, *, fault=None, variant="base"):
         audit_state(plan, driver.ready, driver.attempts, view, results)
         evidence.write_json("reconciliation.json", results)
     if "checkpoint" in results:
-        results["checkpoint"].update(
-            validate_saved(evidence.directory, ledger, prepared)
-        )
+        try:
+            results["checkpoint"].update(
+                validate_saved(evidence.directory, ledger, prepared)
+            )
+        except Exception as error:
+            results["differences"].append(
+                dict(id="checkpoint-restore", error=type(error).__name__)
+            )
+            evidence.write_json("reconciliation.json", results)
+            raise
         evidence.write_json("reconciliation.json", results)
     return results

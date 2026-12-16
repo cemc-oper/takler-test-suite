@@ -46,6 +46,11 @@ def latency(rows):
         before_send_ms=quantiles(1000 * (r["sent"] - r["due"]) for r in sent),
         after_send_ms=quantiles(1000 * (r["finished"] - r["sent"]) for r in finished),
         total_ms=quantiles(1000 * (r["finished"] - r["due"]) for r in finished),
+        service_ms=quantiles(
+            1000 * (r["receipt"]["service_finished"] - r["receipt"]["service_started"])
+            for r in finished
+            if "service_finished" in r.get("receipt", {})
+        ),
         over_one_second=sum(r["finished"] - r["due"] > 1 for r in finished),
     )
 
@@ -83,8 +88,15 @@ class Ledger:
         row.update(sent=monotonic(), outcome="pending")
         try:
             receipt = await call(op)
+            if receipt.get("rpcs"):
+                # Worker hand-off can precede the actual first query RPC.
+                row["dispatch"] = row["sent"]
+                row["sent"] = receipt["rpcs"][0]["start_ns"] / 1e9
             row.update(
-                receipt=receipt, outcome="ok" if receipt["flag"] == 0 else "rejected"
+                receipt=receipt,
+                outcome="ok"
+                if receipt["flag"] == 0
+                else receipt.get("outcome", "rejected"),
             )
         except grpc.aio.AioRpcError as error:
             code = error.code()

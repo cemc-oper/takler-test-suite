@@ -2,8 +2,10 @@
 
 from collections import Counter
 
-from .driver import operations
+from .driver import operations, read_operations
+from .ledger import latency
 from .samples import WRITE
+from .tree import MARKER
 
 
 def audit_operations(plan, ledger, paths, attempts):
@@ -40,6 +42,10 @@ def audit_operations(plan, ledger, paths, attempts):
         if expected != actual or (
             plan["after"][actor] != "new" and not expected["attempt"]
         ):
+            actual.update(
+                flag=receipt.get("flag"),
+                reason=row.get("reason", row.get("error", receipt.get("error"))),
+            )
             differences.append(
                 dict(id=op.id, actor=actor, expected=expected, actual=actual)
             )
@@ -60,7 +66,6 @@ def audit_operations(plan, ledger, paths, attempts):
 
 def flash_peak(ledger):
     """Select by scheduled second, retaining unsent work and delayed replies."""
-    from .ledger import latency
 
     peak = [
         r
@@ -71,7 +76,6 @@ def flash_peak(ledger):
 
 
 def audit_state(plan, ready, attempts, view, results):
-    from .tree import MARKER
 
     differences = results["differences"]
     expected = {}
@@ -143,8 +147,6 @@ def audit_state(plan, ready, attempts, view, results):
 
 
 def audit_reads(plan, ledger, results):
-    from .driver import read_operations
-
     rows = []
     for op in read_operations(plan):
         row = ledger.rows[op.id]

@@ -5,9 +5,9 @@ import os
 from takler_test_suite.harness.catalog import load_catalog
 from takler_test_suite.harness.runtime import Evidence
 from takler_test_suite.paths import ROOT
+from takler_test_suite.replay.probe import ping_plan
 from takler_test_suite.replay.tree import SMOKE
 from takler_test_suite.replay.window import interference, run_window
-from takler_test_suite.replay.probe import ping_plan
 
 
 def test_ping_schedule_and_requeue_offset():

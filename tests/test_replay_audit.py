@@ -40,11 +40,12 @@ def test_flash_peak_includes_all_201_due_children_even_when_unsent():
 def test_small_public_snapshot_includes_cross_window_attempts(tmp_path):
     import asyncio
     import json
-    from takler_test_suite.harness.runtime import Evidence
+
     from takler_test_suite.harness.catalog import load_catalog
+    from takler_test_suite.harness.runtime import Evidence
     from takler_test_suite.paths import ROOT
-    from takler_test_suite.replay.window import run_window
     from takler_test_suite.replay.tree import SMOKE
+    from takler_test_suite.replay.window import run_window
 
     evidence = Evidence(
         tmp_path, load_catalog(ROOT / "catalog.toml")["CAP-005"], "local"
@@ -79,3 +80,35 @@ def test_post_read_loads_preserve_offsets_and_cursor_lanes():
         }
         assert [[o.offset, o.kind] for o in steps] == plan["reads"]
         assert len({(o.index, o.offset) for o in steps if o.kind == "sync"}) == expected
+
+
+def test_final_observation_failure_cannot_pass(tmp_path, monkeypatch):
+    import asyncio
+    import json
+
+    import pytest
+
+    from takler_test_suite.harness.catalog import load_catalog
+    from takler_test_suite.harness.runtime import Evidence
+    from takler_test_suite.paths import ROOT
+    from takler_test_suite.replay import window
+    from takler_test_suite.replay.eps import SMALL_EPS
+
+    def lose_view(ready):
+        raise ConnectionError
+
+    monkeypatch.setattr(window, "observe", lose_view)
+    evidence = Evidence(
+        tmp_path, load_catalog(ROOT / "catalog.toml")["CAP-005"], "local"
+    )
+    with pytest.raises(ExceptionGroup):
+        asyncio.run(
+            window.run_window(evidence, "smoke-force", SMALL_EPS["smoke-force"])
+        )
+    saved = json.loads((evidence.directory / "reconciliation.json").read_bytes())
+    assert saved["observation"] == "interrupted" and saved["differences"] == [
+        {"id": "observation", "error": "ConnectionError"}
+    ]
+    assert json.loads((evidence.directory / "replay-cleanup.json").read_bytes())[
+        "port_free"
+    ]

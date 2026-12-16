@@ -49,3 +49,13 @@ def test_invalid_input_reports_filename_and_location(
     file.write_text(json.dumps(data))
     with pytest.raises(ValueError, match=f"{name}.json.*{location}"):
         load(tmp_path)
+
+
+def test_eps_offset_corruption_is_located(tmp_path):
+    shutil.copytree(SAMPLES, tmp_path, dirs_exist_ok=True)
+    file = tmp_path / "eps-reads.json"
+    sample = json.loads(file.read_bytes())
+    sample["offsets"]["query"][15] = 60
+    file.write_text(json.dumps(sample))
+    with pytest.raises(ValueError, match=r"eps-reads.json.*query\[15\]"):
+        load(tmp_path)

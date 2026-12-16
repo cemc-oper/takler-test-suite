@@ -1,9 +1,9 @@
 """Public QueryDocument reads, isolated from the service's private fixture channel."""
 
 import grpc
-from takler.exceptions import QueryResponseError, ServerResponseError
 from takler.client.full_snapshot import FullSnapshotComplete
 from takler.client.query_client import QueryClient
+from takler.exceptions import QueryResponseError, ServerResponseError
 from takler.protocol.query_v1 import decode_query_document
 from takler.server.protocol import takler_pb2 as pb
 from takler.server.protocol.takler_pb2_grpc import TaklerQueryStub
@@ -84,7 +84,7 @@ class Workload:
         self.points = {}
         self.warmup = []
 
-    def prepare(self, steps):
+    def prepare(self, steps, phases, attempts):
         for index in sorted({op.index % 8 for op in steps if op.kind == "query"}):
             reader = Reader(self.ready["port"])
             self.points[index] = reader
@@ -100,6 +100,16 @@ class Workload:
             view = reader.client.read_snapshot(scope_path="/")
             if len(view.nodes) != self.ready["nodes"] + 1:
                 raise ValueError("Initial summary size mismatch")
+            for actor, (path, phase) in enumerate(
+                zip(self.ready["paths"], phases, strict=True)
+            ):
+                node = view.get(path)
+                if (
+                    node is None
+                    or node.status != ("queued" if phase == "new" else phase)
+                    or node.attempt_id != attempts.get(actor)
+                ):
+                    raise ValueError(f"Initial public state mismatch at actor {actor}")
             self.warmup.append(
                 dict(cursor=index, version=view.revision, **reader.trace.evidence())
             )
@@ -180,7 +190,17 @@ class Workload:
                 if isinstance(error, grpc.RpcError)
                 else getattr(error, "code", type(error).__name__)
             )
-            return dict(flag=1, error=code, **reader.trace.evidence())
+            if isinstance(error, grpc.RpcError):
+                outcome = (
+                    "timeout"
+                    if error.code() == grpc.StatusCode.DEADLINE_EXCEEDED
+                    else "unknown"
+                )
+            elif isinstance(error, QueryResponseError):
+                outcome = "rejected"
+            else:
+                outcome = "invalid_reply"
+            return dict(flag=1, error=code, outcome=outcome, **reader.trace.evidence())
         finally:
             if op.kind not in ("sync", "query"):
                 reader.channel.close()

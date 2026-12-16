@@ -1,7 +1,7 @@
 import asyncio
 
-from takler_test_suite.harness.runtime import Evidence
 from takler_test_suite.harness.catalog import load_catalog
+from takler_test_suite.harness.runtime import Evidence
 from takler_test_suite.paths import ROOT
 from takler_test_suite.replay.eps import SMALL_EPS
 from takler_test_suite.replay.samples import load
