@@ -84,3 +84,40 @@ def test_serial_summary_uses_only_finished_measurements(tmp_path, monkeypatch):
     assert data["complete"] and data["planned"] == 8 and len(data["pairs"]) == 3
     assert data["trials"][0]["performance"]["status"] == "unverified"
     assert "SCENARIO_REPLAY_VARIANT=requeue" in data["trials"][1]["command"]
+
+
+def test_control_regression_previews_all_four_batches_in_reference_order(
+    tmp_path, monkeypatch, capsys
+):
+    """Keep the reference schedule independent of the implementation's constants."""
+    monkeypatch.setattr(
+        baseline, "run_trial", lambda *args: pytest.fail("unexpected large trial")
+    )
+    reference = [
+        ("post-busy", "base"),
+        ("post-busy", "checkpoint"),
+        ("post-flash", "base"),
+        ("post-flash", "requeue"),
+        ("eps-force", "base"),
+        ("eps-progress", "base"),
+        ("eps-reads", "base"),
+    ]
+    previews = []
+    for backend in ("stdlib", "loguru"):
+        for level in ("INFO", "WARNING"):
+            root = tmp_path / f"{backend}-{level}"
+            options = ["--level", level, "--runs-dir", str(root)]
+            expected = reference
+            if backend == "loguru":
+                options.extend(["--window", "eps-force"])
+                expected = [("eps-force", "base")]
+            assert baseline.main(options) == 0
+            assert not root.exists()
+            plan = json.loads(capsys.readouterr().out)
+            assert plan == [
+                dict(level=level, window=name, variant=variant, round=i, warmup=i == 0)
+                for i in range(4)
+                for name, variant in expected
+            ]
+            previews.extend(plan)
+    assert Counter(t["warmup"] for t in previews) == {True: 16, False: 48}
