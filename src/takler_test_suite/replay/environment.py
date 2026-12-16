@@ -11,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 import takler
+from takler.logging.backends import get_backend
 from takler_core_native import takler_core_native as native
 
 from takler_test_suite.harness.capacity import descendants
@@ -39,6 +40,13 @@ def source_digest(root):
     return digest.hexdigest()
 
 
+def logging_backend():
+    backend = type(get_backend()).__name__
+    return dict(
+        name=backend, loguru=version("loguru") if backend == "LoguruBackend" else None
+    )
+
+
 def environment():
     cpu = next(
         (
@@ -59,6 +67,7 @@ def environment():
         python=platform.python_version(),
         kernel=platform.release(),
         machine=platform.machine(),
+        logging_backend=logging_backend(),
         cpu=cpu,
         affinity=sorted(os.sched_getaffinity(0)),
         memory_bytes=os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"),

@@ -24,6 +24,29 @@ def test_force_targets_are_distinct_and_do_not_use_child_event(tmp_path):
     result = smoke(tmp_path, "smoke-force")
     assert result["matched"] == {"force": 3, "alter_add_variable": 1}
     assert "child" not in result["summary"]["channels"]
+    assert result["force"] == dict(
+        targets=3, states={"set": 3}, by_outcome={"ok": {"set": 3}}
+    )
+
+
+def test_force_timeout_is_neither_confirmation_nor_proof_of_no_effect():
+    from takler_test_suite.replay.audit import force_effects
+    from takler_test_suite.replay.driver import operations
+    from takler_test_suite.replay.ledger import Ledger
+
+    ledger = Ledger(operations(SMALL_EPS["smoke-force"]), 0)
+    for row in ledger.rows.values():
+        row["outcome"] = "timeout"
+    ready = {"paths": ["/a", "/b", "/c", "/d"]}
+    view = {
+        "selected": {
+            "/a": {"events": {"ready": True}},
+            "/b": {"events": {"ready": False}},
+        }
+    }
+    result = force_effects(ledger, ready, view)
+    assert result["targets"] == 3
+    assert result["by_outcome"] == {"timeout": {"set": 1, "clear": 1, "missing": 1}}
 
 
 def test_meter_hot_path_and_public_end_values(tmp_path):

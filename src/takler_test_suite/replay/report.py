@@ -86,6 +86,10 @@ def summary(run):
         f"SCENARIO_REPLAY_VARIANT={variant}",
         f"SCENARIO_REPLAY_LEVEL={level}",
     ]
+    backend = machine.get("logging_backend") or {}
+    logging_args = (
+        ["--group", "replay-log"] if backend.get("name") == "LoguruBackend" else []
+    )
     if config.get("fault"):
         command.append("SCENARIO_REPLAY_FAULT=" + config["fault"])
     result = dict(
@@ -98,6 +102,7 @@ def summary(run):
                 "uv",
                 "run",
                 "--locked",
+                *logging_args,
                 "python",
                 "-B",
                 "run.py",
@@ -125,6 +130,7 @@ def summary(run):
                 "python",
                 "replay_sha256",
                 "takler_sha256",
+                "logging_backend",
             )
         },
         background_annotated=machine.get("background", "unknown") != "unknown",
@@ -154,6 +160,7 @@ def summary(run):
                 "summary",
                 "peak",
                 "ping",
+                "force",
             )
         },
     )

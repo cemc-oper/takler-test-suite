@@ -21,6 +21,9 @@ test = [
     "pytest>=8.0",
     "ruff>=0.15",
 ]
+replay-log = [
+    "takler[log]",
+]
 workflow = [
     { include-group = "scenarios" },
     "takflow",

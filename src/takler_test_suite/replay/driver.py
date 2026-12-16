@@ -18,6 +18,7 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
 
+from .environment import logging_backend
 from .query import Workload
 from .samples import READS, WRITE
 
@@ -264,6 +265,10 @@ async def session(directory, window="smoke", level="INFO", *, startup=90, shutdo
                 ready = json.loads(raw)
                 if ready["pid"] != process.pid or process.pid == os.getpid():
                     raise RuntimeError("Unexpected replay process")
+                if ready["logging_backend"] != logging_backend():
+                    raise RuntimeError(
+                        "Driver and replay service use different logging backends"
+                    )
                 async with grpc.aio.insecure_channel(
                     f"127.0.0.1:{ready['port']}",
                     options=(("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0)),

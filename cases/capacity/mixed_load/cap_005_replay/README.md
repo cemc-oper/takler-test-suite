@@ -32,5 +32,6 @@
 ## 排查与限制
 
 - 小树允许设置 `SCENARIO_REPLAY_FAULT` 为 `omit`、`duplicate`、`wrong_value`、`wrong_target` 或 `stale`。这些负向对照应使 smoke 失败。检查差异中的操作编号和实际目标。
-- `SCENARIO_REPLAY_LEVEL` 默认为 INFO，可另跑 WARNING。INFO 下单目标控制可能阻塞全树，尤其是 eps-force。用 `SCENARIO_REPLAY_BACKGROUND` 标注已知共载，缺省 unknown，未采集 Windows 宿主机指标。
+- `SCENARIO_REPLAY_LEVEL` 默认为 INFO，可另跑 WARNING。标准库日志和可选 Loguru 的单目标控制成本可能不同。默认组未安装 Loguru，另用隔离环境和 `--group replay-log` 对照。驱动与服务会核对实际后端。用 `SCENARIO_REPLAY_BACKGROUND` 标注已知共载，缺省 unknown。
+- eps-force 的单次 RPC 截止时间为 20 秒。按 `force.by_outcome` 核对超时请求与公开事件值，保留超时失败。统计时与作业 Event 分开。
 - EPS 只回放各自的目标操作和变量时序，进度点读集中到一个合成热点。未覆盖原始依赖关系、Label、远程通用变量写入、真实调度和外部执行器。原始 `replay.check`、日志和身份仅留在私有目录。

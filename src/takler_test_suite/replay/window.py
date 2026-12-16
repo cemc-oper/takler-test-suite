@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from time import monotonic
 
-from .audit import audit_operations, audit_reads, audit_state, flash_peak
+from .audit import audit_operations, audit_reads, audit_state, flash_peak, force_effects
 from .checkpoint import overlaps, validate_saved
 from .driver import Operation, operations, read_operations, schedule, session
 from .environment import sample_resources
@@ -165,6 +165,15 @@ async def run_window(
         evidence.write_json("observed.json", view)
         results["observation"] = "complete"
         audit_state(plan, driver.ready, driver.attempts, view, results)
+        if "force" in results["summary"]["channels"]:
+            effects = results["force"] = force_effects(ledger, driver.ready, view)
+            planned = results["summary"]["channels"]["force"]["planned"]
+            if effects["targets"] != planned:
+                results["differences"].append(
+                    dict(
+                        id="force-targets", expected=planned, actual=effects["targets"]
+                    )
+                )
         evidence.write_json("reconciliation.json", results)
     if "checkpoint" in results:
         try:

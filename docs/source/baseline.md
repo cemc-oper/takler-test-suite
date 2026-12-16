@@ -20,6 +20,7 @@ export TAKLER_PYTHON="$PWD/.venv/bin/python"
 ```
 
 - `--group test` 会额外安装 pytest 和 Ruff。
+- `--group replay-log` 为 CAP-005 的日志后端对照安装 Takler 的 `log` extra。默认组不引入 Loguru。比较两种后端时使用不同的 `UV_PROJECT_ENVIRONMENT`，按 `environment.json` 中的 `logging_backend` 核对实际使用的后端和版本。
 - `--group workflow` 会额外安装 EXE-003 所需的 takflow。批量清单包含 EXE-003 时也应选这一组。
 - `--only-group docs` 只安装文档构建依赖。可用 `--all-groups` 同步各组。
 

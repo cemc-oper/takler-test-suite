@@ -97,6 +97,26 @@ def flash_peak(ledger):
     )
 
 
+def force_effects(ledger, ready, view):
+    """Compare each distinct named target with the public view, even after a timeout."""
+    targets = set()
+    counts = Counter()
+    by_outcome = {}
+    for row in ledger.rows.values():
+        if row["kind"] != "force":
+            continue
+        path = ready["paths"][row["actor"]]
+        targets.add(path)
+        node = view["selected"].get(path) or {}
+        value = node.get("events", {}).get("ready")
+        state = "missing"
+        if isinstance(value, bool):
+            state = "set" if value else "clear"
+        counts[state] += 1
+        by_outcome.setdefault(row["outcome"], Counter())[state] += 1
+    return dict(targets=len(targets), states=dict(counts), by_outcome=by_outcome)
+
+
 def field_differences(wanted, actual):
     if actual is None:
         yield "node", "present", "missing"

@@ -68,3 +68,19 @@ def test_summary_omits_private_details_and_flags_missing_cleanup(tmp_path):
     assert "private" not in json.dumps(row)
     assert row["difference_ids"] == ["step-3"]
     assert row["performance"]["status"] == "unverified"
+
+
+def test_repeat_command_selects_the_observed_logging_backend(tmp_path):
+    (tmp_path / "report.json").write_text(
+        json.dumps(dict(case_id="CAP-005", run_id="cap-005-test", result="failed"))
+    )
+    for name, version in [("StdlibBackend", None), ("LoguruBackend", "0.7.3")]:
+        backend = dict(name=name, loguru=version)
+        (tmp_path / "environment.json").write_text(
+            json.dumps(
+                dict(window="eps-force", environment=dict(logging_backend=backend))
+            )
+        )
+        row = summary(tmp_path)
+        assert row["versions"]["logging_backend"] == backend
+        assert ("--group replay-log" in row["command"]) == bool(version)

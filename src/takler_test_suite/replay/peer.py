@@ -13,6 +13,7 @@ from takler.server.grpc_transport import GrpcTransport
 from takler.server.scheduler import Scheduler
 
 from .checkpoint import TimedSave
+from .environment import logging_backend
 from .eps import SMALL_EPS
 from .samples import WRITE, load
 from .tree import MARKER, SMALL, SMOKE, build
@@ -95,6 +96,7 @@ async def serve(sock, window, level):
         await transport.start()
         ready = dict(
             pid=os.getpid(),
+            logging_backend=logging_backend(),
             nodes=shape["nodes"],
             port=transport.port,
             paths=[a.node_path for a in tree.actors],
