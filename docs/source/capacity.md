@@ -91,3 +91,26 @@ unset UV_PROJECT_ENVIRONMENT
 逐批检查 `plan.json` 和 `summary.json`。对照试验先比对机器、版本、锁文件、原生绑定、样本校验值及日志后端。核对预热和计量的次序、`complete` 与每轮清理结果。配对仅统计同轮实测结果，保存组至少需要三个有实际交集的计量窗口。
 
 任何一轮业务失败、性能无法验证或实际保存交集不足都会使批次返回非零。业务失败的批次仍可能跑完计划。清理失败或环境漂移会中止批次。行为正确但响应超标的轮次保留 `missed`，需要单独检查[报告中的性能判据](reports.md#cap-005-回放报告)。
+
+
+### 分离单任务处理耗时与原速响应
+
+出现单目标停顿时，可以用配套 Takler 源码中的 `scripts/control_scope.py` 复核命令处理器。下面从套件根目录使用与回放相同的解释器。`root` 指向已建好两个环境的私有目录。每次启动独立进程，记录日志并将 JSON 单独保存。先用小树验证计数。
+
+```bash
+umask 077
+out="$(mktemp -d "$root/controls-XXXXXXXX")"
+for backend in stdlib loguru
+do
+    for level in INFO WARNING
+    do
+        prefix="$out/$backend-$level"
+        "$root/$backend-venv/bin/python" -B ../takler/scripts/control_scope.py --leaves 1000 --level "$level" > "$prefix.json" 2> "$prefix.log"
+    done
+done
+```
+
+- 先核对 `backend`、`level`、`clock` 和实际日志。`counts` 来自独立的一轮调用统计。观察器在计时前撤销，`samples` 的第 0 轮预热，后续各轮保留原值。`elapsed_ms` 计至处理完成，`ready_ms` 计至事先就绪的回调获得执行。两者均不含网络往返。
+- `--layout fixed` 只扩展背景分支。`first` 与 `last` 保持相同树宽，将目标组移到首尾。对照 `snapshots`、`binding_calls`、`captures`、`paths`、`index_reused` 和 `copied_shards`，区分同级查找、版本发布和整树复制。已有参数同值写入也可能发布新版本。
+- `--fallback` 安装会改动非目标分组的 Python 钩子。目标值重复时仍应看到分组修改和 `applied`，此时完整快照属于兼容行为。此选项仅供诊断。
+- 确认可用资源后，才将 `--leaves` 依次改为 10000 和 100000 串行放大。大树上完整快照可能每次耗时数秒，带调用统计的首轮更久。测量结束后，另起干净进程按上文运行 CAP-005。服务响应依据每轮从计划时刻到回执的总耗时判定。
