@@ -136,3 +136,5 @@ exe-001-abcd1234/
 `checks.performance` 与行为结果分开。小树记为 `small_tree`，观察中断、失败或缺样记为 `unverified`。原速窗口的建议工程目标按计划至回复计算。子命令和本机预声明变量分别要求 p95 不超过 500 ms、p99 不超过 1,000 ms。独立 Ping 和进度点读的 p99 目标为 1,000 ms。只对 `goals_ms` 列出的通道判定 `met` 或 `missed`，保留超标数值。Force、全量重建和重排本身没有设定响应门限。少于 100 个样本的目标通道单列。
 
 `operations.json` 中的 due、sent、finished 为本机单调秒。查询将工作线程分发时刻另记为 dispatch。延迟按计划到发送、发送到完成、计划到完成分别计算 p50、p95、p99 和最大值，单位为毫秒。进程内服务操作另列 service_ms。未发、拒绝、超时、结果未知和无效回复分别计数。重试关联原操作，保留第一次的结果。Label 只列未覆盖。检查点的 overlap、possible_overlap、outside 和 unsent 分别表示实际重叠、可能重叠、无重叠和未发送。
+
+向后续修复提供对照时，先核对两次批次的输入哈希、种子、日志级别、机器配置和运行顺序。查看 `summary.json` 中同轮的 `pairs`，按 `base_run` 和 `control_run` 追溯原始记录。差异按操作或公开末态分别列出。公开末态的 `field` 指出错误字段，`id` 指向写入该字段的计划操作，未触及的初始字段记作 boundary。多个证据可指向同一个编号。

@@ -38,7 +38,10 @@ async def inject(ledger, driver, op, fault, retired):
         await ledger.issue(op, driver.call)
         await ledger.issue(op, driver.call, retry=True)
     elif fault == "wrong_target":
-        await ledger.issue(replace(op, actor=4, index=1), driver.call)
+        await ledger.issue(
+            replace(op, actor=4),
+            lambda item: driver.call(item, value=f"value-{op.actor}-{op.index}"),
+        )
     elif fault == "wrong_value":
         await ledger.issue(op, lambda item: driver.call(item, value="wrong"))
     elif fault == "stale":

@@ -35,7 +35,18 @@ def test_replay_fault_is_localized(tmp_path, fault, index, actor, outcome):
     rows = json.loads((evidence.directory / "operations.json").read_bytes())
     item = rows["operations"][index]
     assert item["outcome"] == outcome
+    if fault != "duplicate":
+        public = next(
+            d
+            for d in result["differences"]
+            if d.get("stage") == "public_state" and d.get("actor") == actor
+        )
+        assert public["id"] == f"step-{index}"
+        assert public["field"] == (
+            "events.e0" if index == 0 else "parameters.LOAD_MARKER"
+        )
     if fault == "wrong_target":
+        assert diff["expected"]["value"] == diff["actual"]["value"]
         assert diff["expected"]["path"] != diff["actual"]["path"]
         assert all(r["outcome"] == "ok" for r in rows["operations"])
     if fault == "duplicate":

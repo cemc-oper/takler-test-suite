@@ -132,7 +132,18 @@ def summary(run):
         cleanup=cleanup,
         performance=outcome,
         observation=results.get("observation", "missing"),
-        difference_ids=[d["id"] for d in results.get("differences", [])],
+        difference_ids=list(
+            dict.fromkeys(d["id"] for d in results.get("differences", []))
+        ),
+        differences=[
+            dict(
+                id=d["id"],
+                actor=d.get("actor"),
+                field=d.get("field"),
+                stage=d.get("stage", "operation"),
+            )
+            for d in results.get("differences", [])
+        ],
         **{
             k: results.get(k)
             for k in (

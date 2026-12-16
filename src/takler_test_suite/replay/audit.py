@@ -84,11 +84,27 @@ def flash_peak(ledger):
     return dict(source_time="16:32:58", offset=15, **latency(peak))
 
 
-def audit_state(plan, ready, attempts, view, results):
+def field_differences(wanted, actual):
+    if actual is None:
+        yield "node", "present", "missing"
+        return
+    for field, value in wanted.items():
+        observed = actual.get(field)
+        if field == "attempt" and wanted["tries"] and not value:
+            yield field, "live attempt", observed
+        elif isinstance(value, dict) and isinstance(observed, dict):
+            for name in sorted(value.keys() | observed.keys()):
+                if value.get(name) != observed.get(name):
+                    yield f"{field}.{name}", value.get(name), observed.get(name)
+        elif value != observed:
+            yield field, value, observed
 
+
+def audit_state(plan, ready, attempts, view, results):
     differences = results["differences"]
     expected = {}
-    last = {}
+    sources = {}
+    actor_by_path = {path: i for i, path in enumerate(ready["paths"])}
     for actor, (path, phase) in enumerate(
         zip(ready["paths"], plan["after"], strict=True)
     ):
@@ -105,14 +121,21 @@ def audit_state(plan, ready, attempts, view, results):
     for op in operations(plan):
         path = ready["paths"][op.actor]
         row = expected[path]
-        last[path] = op.id
+        if op.kind in ("submit", "init", "done"):
+            sources[path, "status"] = op.id
+        if op.kind == "submit":
+            sources[path, "tries"] = sources[path, "attempt"] = op.id
         if op.kind == "force":
+            sources[path, "events.ready"] = op.id
             row["events"]["ready"] = True
         if op.kind == "meter":
+            sources[path, "meters.progress"] = op.id
             row["meters"]["progress"] = op.index + 1
         if op.kind == "event":
+            sources[path, f"events.e{op.index}"] = op.id
             row["events"][f"e{op.index}"] = True
         if op.kind == WRITE:
+            sources[path, f"parameters.{MARKER}"] = op.id
             row["parameters"][MARKER] = f"value-{op.actor}-{op.index}"
     expected[ready["idle"]] = dict(
         status="queued", attempt=None, tries=0, events={}, meters={}, parameters={}
@@ -120,13 +143,17 @@ def audit_state(plan, ready, attempts, view, results):
     states = Counter()
     for path, wanted in expected.items():
         actual = view["selected"].get(path)
-        if wanted != actual or (wanted["tries"] and not wanted["attempt"]):
+        # A later Complete cannot be the source of an earlier marker or event.
+        for field, expected_value, actual_value in field_differences(wanted, actual):
             differences.append(
                 dict(
-                    id=last.get(path, "boundary"),
+                    id=sources.get((path, field), "boundary"),
+                    stage="public_state",
+                    actor=actor_by_path.get(path),
                     path=path,
-                    expected=wanted,
-                    actual=actual,
+                    field=field,
+                    expected=expected_value,
+                    actual=actual_value,
                 )
             )
         if actual and path != ready["idle"]:
