@@ -17,6 +17,8 @@ from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
 
+from .samples import WRITE
+
 
 @dataclass(frozen=True)
 class Operation:
@@ -112,9 +114,13 @@ class Driver:
                     raise RuntimeError(f"Failed to prepare actor {actor}")
         return receipts
 
-    async def call(self, op):
+    async def call(self, op, *, value=None):
         actor = op.actor
         path = self.ready["paths"][actor]
+        if op.kind == WRITE:
+            marker = value if value is not None else f"value-{actor}-{op.index}"
+            result = await self.fixtures.request(WRITE, actor, value=marker)
+            return dict(flag=int("error" in result), **result)
         if op.kind == "submit":
             result = await self.fixtures.request("submit", actor)
             if "error" in result:

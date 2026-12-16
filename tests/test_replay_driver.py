@@ -68,3 +68,35 @@ def test_carry_in_and_live_attempts_are_separate(tmp_path):
             assert len(live) == 8 and len(driver.attempts) == 6
 
     asyncio.run(run())
+
+
+def test_fixture_publishes_each_marker_at_its_own_offset(tmp_path):
+    from takler_test_suite.replay.driver import operations
+    from takler_test_suite.replay.samples import WRITE
+    from takler_test_suite.replay.tree import SMOKE
+
+    async def run():
+        async with session(tmp_path) as driver:
+            await driver.prepare(SMOKE)
+            zero = monotonic()
+            evidence = {}
+
+            async def send(op, due):
+                result = await driver.call(op)
+                assert result["flag"] == 0
+                evidence[op.id] = (due - zero, result)
+
+            await schedule(operations(SMOKE), zero, send)
+            assert evidence["step-4"][0] < evidence["step-6"][0]
+            for i, actor in [(4, 2), (5, 4)]:
+                row = evidence[f"step-{i}"][1]
+                assert row["version"] > row["previous_version"]
+                assert row["value"] == f"value-{actor}-0"
+                assert row["service_started"] <= row["service_finished"]
+                assert row["attempt"] == driver.attempts[actor]
+                assert "bytes" not in row
+            repeated = await driver.call(Operation("repeat", 0, 4, WRITE, 1))
+            assert repeated["version"] > evidence["step-5"][1]["version"]
+            assert repeated["value"] == "value-4-1"
+
+    asyncio.run(run())

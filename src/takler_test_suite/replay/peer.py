@@ -8,32 +8,51 @@ import sys
 from time import monotonic
 
 from takler.core import NodeStatus
-
 from takler.logging import configure
 from takler.server.grpc_transport import GrpcTransport
 from takler.server.scheduler import Scheduler
 
-from .samples import load
-from .tree import SMALL, SMOKE, build
+from .samples import WRITE, load
+from .tree import MARKER, SMALL, SMOKE, build
 
 
 async def fixture(scheduler, tree, request):
     task = tree.actors[request["actor"]]
     started = monotonic()
     async with scheduler.query_state_lock:
+        writing = request["kind"] == WRITE
+        before = scheduler.version_store.pin()
+        old_attempt = task.attempt_id
         scheduler.query_changes.begin()
         try:
-            if (
-                request["kind"] != "submit"
-                or task.state.node_status != NodeStatus.queued
+            if writing:
+                marker = task.find_user_parameter(MARKER)
+                if marker is None:
+                    raise ValueError("missing declared marker")
+                marker.value = request["value"]
+            elif (
+                request["kind"] == "submit"
+                and task.state.node_status == NodeStatus.queued
             ):
+                task.run()
+            else:
                 raise ValueError("unexpected fixture command")
-            task.run()
         finally:
             scheduler.query_changes.end()
             scheduler.version_store.flush()
         version = scheduler.version_store.pin()
-        if (
+        fields = {}
+        if writing:
+            public = version.public_node(task.node_path)
+            values = {p["name"]: p["value"] for p in public["user_parameters"]}
+            if (
+                version.state_version <= before.state_version
+                or values.get(MARKER) != request["value"]
+                or task.attempt_id != old_attempt
+            ):
+                raise ValueError("marker publication mismatch")
+            fields = dict(value=values[MARKER], previous_version=before.state_version)
+        elif (
             not task.attempt_id
             or task.try_no != 1
             or task.state.node_status != NodeStatus.submitted
@@ -45,6 +64,7 @@ async def fixture(scheduler, tree, request):
             version=version.state_version,
             service_started=started,
             service_finished=monotonic(),
+            **fields,
         )
 
 
