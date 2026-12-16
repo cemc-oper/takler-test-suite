@@ -17,7 +17,7 @@ from takler_test_suite.replay.tree import MARKER, SMALL, SMOKE, build
 def prepare(evidence, service):
     manifest, _, plans = load()
     window = os.environ.get("SCENARIO_REPLAY_WINDOW", "smoke")
-    if window not in ("smoke", "post-busy"):
+    if window not in ("smoke", "post-busy", "post-flash"):
         raise EnvironmentBlocked("Unsupported SCENARIO_REPLAY_WINDOW")
     if (service.client_kind, service.transport) != ("python", "grpc"):
         raise EnvironmentBlocked("CAP-005 requires Python and loopback gRPC")

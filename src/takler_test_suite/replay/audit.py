@@ -41,3 +41,15 @@ def audit_operations(plan, ledger, paths, attempts):
         else:
             counts[op.kind] += 1
     return dict(matched=dict(counts), differences=differences)
+
+
+def flash_peak(ledger):
+    """Select by scheduled second, retaining unsent work and delayed replies."""
+    from .ledger import latency
+
+    peak = [
+        r
+        for r in ledger.rows.values()
+        if r["channel"] == "child" and 15 <= r["offset"] < 16
+    ]
+    return dict(source_time="16:32:58", offset=15, **latency(peak))

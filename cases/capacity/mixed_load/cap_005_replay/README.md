@@ -18,4 +18,4 @@
 
 输入错误先按文件和零基下标定位。小树通过只证明加载和查询正常，不能推断十万任务性能。合成树未保留业务依赖、脚本或原始路径。
 
-默认还会在独立服务上回放 0.12 秒小样本。设置 `SCENARIO_REPLAY_WINDOW=post-busy` 将另建 106,300 叶任务的树，原速回放 60 秒，需要数 GiB 内存。仅在安排好的本地测试时段显式启用。使用 Python 和 gRPC，服务不启动调度扫描。提交和预声明变量更新经私有通道在服务进程中执行，单独统计。每次运行的 `preparation.json`、`operations.json`、`reconciliation.json` 和 `replay-cleanup.json` 分别记录准备、逐项计时、差异和独立服务清理。
+默认还会在独立服务上回放 0.12 秒小样本。设置 `SCENARIO_REPLAY_WINDOW=post-busy` 或 `SCENARIO_REPLAY_WINDOW=post-flash` 将另建 106,300 叶任务的树，原速回放 60 秒，需要数 GiB 内存。仅在安排好的本地测试时段显式启用。使用 Python 和 gRPC，服务不启动调度扫描。提交和预声明变量更新经私有通道在服务进程中执行，单独统计。每次运行的 `preparation.json`、`operations.json`、`reconciliation.json` 和 `replay-cleanup.json` 分别记录准备、逐项计时、差异和独立服务清理。

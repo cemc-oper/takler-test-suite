@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timezone
 from time import monotonic
 
-from .audit import audit_operations
+from .audit import audit_operations, flash_peak
 from .driver import operations, session
 from .ledger import Ledger, replay
 
@@ -35,5 +35,11 @@ async def run_window(evidence, window, plan):
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
         results["uncovered"] = {"label": plan["labels"], "read": len(plan["reads"])}
         results["summary"] = ledger.summary()
+        if window == "post-flash":
+            peak = results["peak"] = flash_peak(ledger)
+            if peak["planned"] != 201 or peak["outcomes"] != {"ok": 201}:
+                results["differences"].append(
+                    {"id": "peak-15", "expected": 201, "actual": peak}
+                )
         evidence.write_json("reconciliation.json", results)
     return results
