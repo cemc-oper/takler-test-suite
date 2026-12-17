@@ -31,9 +31,18 @@ def run(evidence, service):
     checks = asyncio.run(run_window(evidence, service.plan, measure=service.measure))
     evidence.record_checks(**checks)
     require(not checks["dropped"], "Missing samples")
-    require(checks["received"] == len(service.plan["rows"]), "Incomplete receipts")
+    if "faults" in checks:
+        require(not checks["faults"]["unexpected"], "Unexpected fault outcome")
+    expected = service.plan.get("fault", {})
+    require(
+        checks["received"] == expected.get("received", len(service.plan["rows"])),
+        "Incomplete receipts",
+    )
     if service.measure:
-        require(checks["authorized"] == checks["received"], "Authorization mismatch")
+        require(
+            checks["authorized"] == expected.get("authorized", checks["received"]),
+            "Authorization mismatch",
+        )
 
 
 if __name__ == "__main__":

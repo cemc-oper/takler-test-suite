@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from takler.core import NodeStatus
+from takler.exceptions import JobSubmissionError
 from takler.server import shell_queue
 from takler.tasks.shell import ShellScriptTask, shell_runner
 
@@ -26,7 +27,8 @@ def configure_shells(plan, leaves):
             flow.add_parameter("TAKLER_HOME", str(Path.cwd()))
             flow.add_parameter(
                 "TAKLER_SHELL_JOB_CMD",
-                "accept {{ TAKLER_NAME }} {{ TAKLER_ATTEMPT_ID }}",
+                ("orvix submit" if "fault" in plan else "accept")
+                + " {{ TAKLER_NAME }} {{ TAKLER_ATTEMPT_ID }}",
             )
         leaves[rank] = ShellScriptTask(old.name, template)
         old.parent.update_child(old, leaves[rank])
@@ -39,6 +41,7 @@ class External:
     def __init__(self, scheduler, plan, writer, targets):
         self.scheduler = scheduler
         self.writer = writer
+        self.command = "orvix submit" if "fault" in plan else "accept"
         self.pending = {}
         self.shells = {
             t.node_path: t for t in targets if isinstance(t, ShellScriptTask)
@@ -54,10 +57,10 @@ class External:
     async def process(self, command, **_):
         if command[:2] != ["/bin/sh", "-c"]:
             raise ValueError("unexpected submit path")
-        verb, path, attempt = command[2].split()
+        verb, path, attempt = command[2].rsplit(" ", 2)
         task = self.shells[path]
         if (
-            verb != "accept"
+            verb != self.command
             or attempt != task.attempt_id
             or attempt in self.pending
             or Path(task.job_path).read_text() != f"# {path} {attempt}"
@@ -80,7 +83,16 @@ class External:
 
     def handle(self, request):
         if request["kind"] == "accept":
-            self.pending[request["attempt"]].set_result(True)
+            future = self.pending[request["attempt"]]
+            outcome = request.get("outcome", "ok")
+            if outcome == "reject":
+                future.set_exception(JobSubmissionError("synthetic definite rejection"))
+            elif outcome in ("lost", "late"):
+                future.set_exception(TimeoutError("synthetic missing acknowledgement"))
+            elif outcome == "ok":
+                future.set_result(True)
+            else:
+                raise ValueError("unexpected external response")
             return monotonic_ns()
         if request["kind"] != "capacity":
             raise ValueError("unexpected executor action")

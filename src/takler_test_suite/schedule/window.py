@@ -20,6 +20,10 @@ async def play(evidence, driver, plan, measure):
     ):
         raise ValueError("peer graph mismatch")
     evidence.write_json("ready.json", ready)
+    if "fault" in plan:
+        from .faults import play_faults
+
+        return await play_faults(evidence, driver, plan, measure)
     if "burst" in plan:
         from .burst import play_burst
 
@@ -131,12 +135,27 @@ async def run(evidence, plan, *, measure=True):
             stop.set()
             await monitor
 
+    if "fault" in plan:
+        from .recovery import restart
+
+        await asyncio.to_thread(
+            restart, evidence.directory, plan["fault"]["recovery_seconds"]
+        )
+
     def read(name):
         return json.loads((evidence.directory / f"{name}.json").read_text())
 
     service = read("service")
+    latency = audit(evidence, measure)
+    details = {}
+    if "fault" in plan and measure:
+        from .fault_audit import outcomes
+        from .audit import read as load_evidence
+
+        details["faults"] = outcomes(load_evidence(evidence.directory))
     return dict(
-        latency_ms=audit(evidence, measure),
+        **details,
+        latency_ms=latency,
         mode=read("ready")["mode"],
         plan=fingerprint(plan),
         measured=measure,

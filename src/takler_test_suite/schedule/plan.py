@@ -17,7 +17,17 @@ BURSTS = tuple(
     for mode in ("fast", "slow")
 )
 DIAGNOSTICS = ("burst-16-overflow", "burst-14040-slow")
-WINDOWS = ("smoke", "idle", "chain", "clock", "limit", "mixed", *BURSTS, *DIAGNOSTICS)
+WINDOWS = (
+    "smoke",
+    "idle",
+    "chain",
+    "clock",
+    "limit",
+    "mixed",
+    "faults",
+    *BURSTS,
+    *DIAGNOSTICS,
+)
 KINDS = ("done", "event", "meter", "force")
 
 
@@ -28,6 +38,47 @@ def fingerprint(data):
 def inputs(window):
     if window not in WINDOWS:
         raise ValueError(window)
+    if window == "faults":
+        rows = []
+        for gate, start, roles in (
+            (0, 0, ["reject"]),
+            (1, 1, ["lost"]),
+            (2, 6287, 16 * ["hold"] + ["pause", "requeue"]),
+            (3, 106296, ["replace"]),
+            (4, 26313, 16 * ["flight"] + ["stop"]),
+        ):
+            for offset, role in enumerate(roles):
+                rows.append(
+                    dict(
+                        id=len(rows),
+                        source=50000 + gate,
+                        actor=gate,
+                        target=start + offset,
+                        kind="event",
+                        position=role,
+                        shell=True,
+                        launches=0 if role in ("pause", "stop") else 1,
+                        authorizations=2 if role == "requeue" else 1,
+                    )
+                )
+        return dict(
+            inputs("idle"),
+            window=window,
+            rows=rows,
+            gates=list(range(50000, 50005)),
+            fault=dict(
+                authorized=39,
+                spawned=36,
+                received=35,
+                unknown=1,
+                rejected=1,
+                skipped=3,
+                stale=2,
+                in_flight=17,
+                deadline=180,
+                recovery_seconds=300,
+            ),
+        )
     if window.startswith("burst-"):
         _, size, mode = window.split("-")
         size = int(size)
@@ -229,6 +280,11 @@ def prepare_graph(plan, due_wall_ns=None):
         if "gates" not in plan:
             actors.append(source)
         targets.append(target)
+    if "fault" in plan:
+        for task, name in zip(targets[:2], ("declined", "remote"), strict=True):
+            owner = task.get_flow()
+            owner.add_limit(name, 1)
+            task.add_in_limit(name, owner.node_path)
     for flow in bunch.flows.values():
         flow.begin()
     selected = {id(n) for n in actors + targets + extras}

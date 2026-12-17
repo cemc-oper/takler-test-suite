@@ -90,6 +90,8 @@ def final_state(scheduler, nodes):
             events=node["events"],
             meters=node["meters"],
             suspended=node["state"]["suspended"],
+            unknown=bool(node.get("submission_unknown_reason")),
+            aborted=bool(node.get("aborted_reason")),
             marker=next(
                 (p["value"] for p in node["user_parameters"] if p["name"] == MARKER),
                 None,
@@ -202,6 +204,26 @@ async def serve(sock, window, level):
                 )
                 Path("service.json").write_text(json.dumps(data, default=str))
                 result = end
+            elif (
+                "fault" in plan
+                and loop is not None
+                and request["kind"] in ("state", "shutdown", "checkpoint")
+            ):
+                if request["kind"] == "checkpoint":
+                    from ..replay.checkpoint import TimedSave
+
+                    result = await TimedSave(bunch, checkpoint_file="fault.check").once(
+                        scheduler
+                    )
+                elif request["kind"] == "shutdown":
+                    await scheduler.stop()
+                    await loop
+                    result = sample()
+                else:
+                    async with scheduler.query_state_lock:
+                        result = dict(
+                            ns=monotonic_ns(), **final_state(scheduler, nodes)
+                        )
             elif external is not None and loop is not None:
                 result = external.handle(request)
             else:

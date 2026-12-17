@@ -117,6 +117,10 @@ def reconcile(data, measure=True):
             "timestamp",
         )
         samples[node, kind].append(sample)
+    if "fault" in plan:
+        from .fault_audit import verify
+
+        return verify(data, samples, measure)
     for op in data["operations"]:
         operations[op["id"]].append(op)
     for rec in data["receipts"]:
@@ -341,7 +345,7 @@ def reconcile(data, measure=True):
 
 def read(directory):
     names = ["plan", "ready", "operations", "receipts", "reports", "service"]
-    for key in ("traffic", "barriers"):
+    for key in ("traffic", "barriers", "commands", "stages", "recovered"):
         if (directory / f"{key}.json").exists():
             names.append(key)
     return {
