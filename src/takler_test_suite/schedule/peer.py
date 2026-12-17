@@ -22,6 +22,7 @@ from ..replay.peer import fixture
 from ..replay.samples import WRITE
 from ..replay.tree import MARKER
 from .plan import prepare_graph, inputs, fingerprint
+from .provenance import identity
 
 
 def sample():
@@ -141,6 +142,7 @@ async def serve(sock, window, level):
         await transport.start()
         ready = dict(
             pid=os.getpid(),
+            identity=identity(level),
             port=transport.port,
             logging_backend=logging_backend(),
             mode="candidate"
@@ -161,7 +163,7 @@ async def serve(sock, window, level):
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         progress = []
-        clocks = [] if window == "clock" else None
+        clocks = [] if window in ("clock", "idle") else None
         while raw := await reader.readline():
             request = json.loads(raw)
             if request["kind"] == "start" and loop is None:

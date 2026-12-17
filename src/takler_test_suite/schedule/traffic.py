@@ -41,7 +41,7 @@ def extra_plan(plan):
 class Traffic:
     def __init__(self, driver, plan):
         self.driver = driver
-        self.steps = list(extra_plan(plan))
+        self.steps = [step for step in extra_plan(plan) if step[0] != "ping"]
         self.rows = []
         self.readers = None
         self.locks = [asyncio.Lock() for _ in range(8)]
@@ -64,15 +64,13 @@ class Traffic:
         sent = monotonic_ns()
         driver = self.driver
         op = Operation(str(index), 0, actor, kind)
-        if kind == "ping":
-            await driver.ping()
-            reply = dict(flag=0)
-        elif kind == "query":
+        if kind == "query":
             lane = index % 8
             async with self.locks[lane]:
                 reply = await asyncio.to_thread(
                     self.readers.read, Operation(str(index), 0, None, "query", lane)
                 )
+                sent = reply["rpcs"][0]["start_ns"]
         elif kind in ("set", "clear"):
             path = driver.ready["paths"][actor]
             state = pb.ForceCommand.set if kind == "set" else pb.ForceCommand.clear
@@ -98,4 +96,19 @@ class Traffic:
                 ack=monotonic_ns(),
                 **reply,
             )
+        )
+
+
+def ping_rows(source, zero):
+    for i, row in enumerate(source["operations"]):
+        if row["outcome"] != "ok":
+            raise ValueError("unexpected Ping result")
+        yield dict(
+            kind="ping",
+            index=i,
+            actor=None,
+            flag=row["receipt"]["flag"],
+            planned=zero + i * 100_000_000,
+            sent=round(row["sent"] * 1e9),
+            ack=round(row["finished"] * 1e9),
         )

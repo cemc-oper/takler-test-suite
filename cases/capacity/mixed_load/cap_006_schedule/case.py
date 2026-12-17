@@ -7,7 +7,7 @@ import asyncio
 import os
 
 from takler_test_suite.harness.runtime import EnvironmentBlocked, require
-from takler_test_suite.replay.environment import environment
+from takler_test_suite.schedule.provenance import environment
 from takler_test_suite.schedule.plan import WINDOWS, inputs
 from takler_test_suite.schedule.window import run as run_window
 

@@ -12,6 +12,8 @@
 - `burst-16-overflow` 在独立进程中将未结束、运行、逐项缓存的上限缩至 4、2、2，专门检查溢出续扫。`burst-14040-slow` 为极限保护试验。两者均单独运行，不进正式矩阵。
 - `faults` 使用同一规模的树，隔离 38 个目标。故障组有独立的 180 秒操作时限和 300 秒恢复时限。
 
+只预览矩阵时运行 `uv run --locked python -B -m takler_test_suite.schedule.batch`。实际测量须指定 `--execute --runs-dir` 及一个新的仓库外私有目录。单配方可另加 `--window`。完整矩阵使用标准库 INFO，每个窗口独立进程。设置 `SCENARIO_REPLAY_BACKGROUND` 记录本机共载情况。
+
 ## 场景步骤
 
 1. 依据固定种子和合成树的遍历位置选取前置及目标，暂停背景叶。准备期建立上游有效尝试。
@@ -29,6 +31,8 @@
 集中就绪另有 `barriers.json`，保存两个屏障快照及排空状态。核对器逐项重建预留至归还和派生至退出的占用，核对 Flow 内顺序和等待中的跨 Flow 轮转。满载等待只计与容量触顶区间重叠的时间。快组不预设一定触顶。
 
 故障组的 `commands.json`、`stages.json` 和 `recovered.json` 分别保留命令、阶段状态及恢复核对。38 个目标因重排获得 39 次授权。3 个已授权尝试未启动，36 个进入模拟进程边界，1 个拒绝，35 个有独立受理记录。服务应有 18 次完成、3 次中止、1 次被重排取代、16 个已提交和 1 个外部结果未知。最后 17 个在恢复后仍在途。旧上报均应返回身份不匹配。私有检查点及作业目录不可发布。
+
+批次核对用 `uv run --locked python -B -m takler_test_suite.schedule.export --runs-dir "$root" --output "$out"`，输出目录须不存在。行为、证据和性能分别判定。只有完整矩阵所有轮次通过时，导出的 `summary.json` 才会记录 `matrix_passed=true`。
 
 ## 排查与限制
 

@@ -5,14 +5,16 @@ import json
 import time
 
 from ..replay.clock import monotonic_ns, sleep_until
+from .provenance import Boundary
 from ..replay.driver import Operation, session
 from ..replay.environment import sample_resources
 from .audit import audit
 from .plan import fingerprint
-from .traffic import Traffic, wall_time
+from .traffic import Traffic, wall_time, ping_rows
+from ..replay.probe import monitor as probe, finish_probe
 
 
-async def play(evidence, driver, plan, measure):
+async def play(evidence, driver, plan, measure, ping):
     ready = driver.ready
     if (
         ready["plan"] != fingerprint(plan)
@@ -39,8 +41,12 @@ async def play(evidence, driver, plan, measure):
     complete = asyncio.Event()
     if not n:
         complete.set()
-    start = await driver.fixtures.request("start", None, measure=measure)
+    boundary = Boundary(driver, evidence)
+    start = await boundary.record("start", measure=measure)
     zero = start["ns"]
+    if ping is not None:
+        ping.stdin.write(json.dumps([zero / 1e9, plan["seconds"]]).encode() + b"\n")
+        await ping.stdin.drain()
     wall = ready["due_wall_ns"]
     if wall and wall - start["utc_ns"] < 10 * 10**9:
         raise RuntimeError("insufficient time before the selected minute")
@@ -68,14 +74,19 @@ async def play(evidence, driver, plan, measure):
 
     async def report(receipt):
         actor = targets[receipt["path"]]
+        planned = receipt["accepted"]
         for kind in ("init", "done"):
             if kind == "done" and (hold := rows[actor - n].get("hold_ns")):
-                await sleep_until((receipt["accepted"] + hold) / 1e9)
+                planned = max(planned, receipt["accepted"] + hold)
+                await sleep_until(planned / 1e9)
             sent = monotonic_ns()
             reply = await driver.call(
                 Operation(kind, 0, actor, kind), attempt_override=receipt["attempt"]
             )
-            reports.append(dict(kind=kind, sent=sent, ack=monotonic_ns(), **reply))
+            reports.append(
+                dict(kind=kind, planned=planned, sent=sent, ack=monotonic_ns(), **reply)
+            )
+            planned = reports[-1]["ack"]
         if len(reports) >= 2 * n:
             complete.set()
 
@@ -104,9 +115,17 @@ async def play(evidence, driver, plan, measure):
                 async with asyncio.timeout(plan["drain_seconds"]):
                     await complete.wait()
                     await asyncio.gather(*background)
+                    if ping is not None:
+                        await finish_probe(
+                            ping, evidence.directory, zero / 1e9, plan["seconds"]
+                        )
+                        source = json.loads(
+                            (evidence.directory / "ping.json").read_bytes()
+                        )
+                        traffic.rows.extend(ping_rows(source, zero))
             except TimeoutError:
                 evidence.record("drain_timeout")
-            await driver.fixtures.request("finish", None)
+            await boundary.record("finish")
             executor.cancel()
     finally:
         traffic.close()
@@ -130,7 +149,10 @@ async def run(evidence, plan, *, measure=True):
             sample_resources(evidence.directory, driver.ready["pid"], stop)
         )
         try:
-            await play(evidence, driver, plan, measure)
+            async with probe(
+                evidence.directory, driver.ready["port"], "load" in plan
+            ) as ping:
+                await play(evidence, driver, plan, measure, ping)
         finally:
             stop.set()
             await monitor

@@ -114,3 +114,28 @@ done
 - `--layout fixed` 只扩展背景分支。`first` 与 `last` 保持相同树宽，将目标组移到首尾。对照 `snapshots`、`binding_calls`、`captures`、`paths`、`index_reused` 和 `copied_shards`，区分同级查找、版本发布和整树复制。已有参数同值写入也可能发布新版本。
 - `--fallback` 安装会改动非目标分组的 Python 钩子。目标值重复时仍应看到分组修改和 `applied`，此时完整快照属于兼容行为。此选项仅供诊断。
 - 确认可用资源后，才将 `--leaves` 依次改为 10000 和 100000 串行放大。大树上完整快照可能每次耗时数秒，带调用统计的首轮更久。测量结束后，另起干净进程按上文运行 CAP-005。服务响应依据每轮从计划时刻到回执的总耗时判定。
+
+## CAP-006 真实调度
+
+[场景参考](_generated/cases/cap-006.md)列出全部窗口及故障清单。CAP-006 从可运行条件生效计到服务真正授权。CAP-005 的直接投放继续独立测服务处理能力。两组分别验收。
+
+使用 Linux、回环 gRPC、标准库 INFO 和配套的原生绑定。在套件根目录运行。以下命令运行一次 12 叶 smoke，再打印矩阵，不启动大树。
+
+```bash
+umask 077
+root="$(mktemp -d)"
+SCENARIO_SCHEDULE_WINDOW=smoke uv run --locked python -B run.py --runs-dir "$root/small" run CAP-006 --profile local
+uv run --locked python -B -m takler_test_suite.schedule.batch
+```
+
+下面的批次各窗口使用 106,300 个叶、6,342 个祖先和 1 个虚拟根，另需数 GiB 内存及私有磁盘。填写实际共载说明，保留每轮原始记录。整批先对 16 个配置分别预热，再依次测 3 轮。每轮使用独立的驱动、服务和证据目录，串行运行。混合组另起独立 Ping 客户端进程。故障组退出后另起进程，从原私有检查点恢复并验证暂停。
+
+```bash
+export SCENARIO_REPLAY_BACKGROUND="shared workstation, other activity unknown"
+uv run --locked python -B -m takler_test_suite.schedule.batch --execute --runs-dir "$root/candidate"
+uv run --locked python -B -m takler_test_suite.schedule.export --runs-dir "$root/candidate" --output "$root/tables"
+```
+
+可加 `--window chain` 只测该配置的预热和三轮。单独指定 `--window smoke`、`--window burst-16-overflow` 或 `--window burst-14040-slow` 时只运行一次。极限组在 14,040 个任务同时就绪时使用相同的模拟执行器和生产命令上限。这些单独批次均不能代替完整矩阵。
+
+每次选择新的目录。版本、后端或输入发生变化时停止，无法核实清理时先排查进程。非零退出保留实际记录和首项差异。重跑使用独立目录，注明原因。详见[逐轮核对与脱敏导出](reports.md#cap-006-逐轮核对)。

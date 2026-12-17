@@ -7,6 +7,7 @@ from takler.serialization import export_definition
 from takler.server.protocol import takler_pb2 as pb
 
 from ..replay.clock import monotonic_ns
+from .provenance import Boundary
 from ..replay.driver import Operation
 from ..replay.samples import load
 from .audit import ranks
@@ -27,6 +28,7 @@ async def play_faults(evidence, driver, plan, measure):
     paths = ready["paths"][base:]
     driver.attempts.update(enumerate(ready["attempts"]))
     request = driver.fixtures.request
+    boundary = Boundary(driver, evidence)
     actions, commands, receipts, reports, stages = [], [], [], [], {}
 
     async def fire(gate):
@@ -121,7 +123,7 @@ async def play_faults(evidence, driver, plan, measure):
         return stages[label]["tasks"]
 
     try:
-        await request("start", None, measure=measure)
+        await boundary.record("start", measure=measure)
         async with asyncio.timeout(plan["fault"]["deadline"]):
             for i, outcome in enumerate(("reject", "lost")):
                 await fire(i)
@@ -165,7 +167,7 @@ async def play_faults(evidence, driver, plan, measure):
             await answer(in_flight)
             await snapshot("drained", 0, 0)
             stages["save"] = await request("checkpoint", None)
-            await request("finish", None)
+            await boundary.record("finish")
             if stages["save"]["flag"] or not driver.fixtures.submissions.empty():
                 raise ValueError("checkpoint failed or unexpected launch")
     finally:

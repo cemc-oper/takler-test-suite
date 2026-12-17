@@ -3,6 +3,7 @@
 import asyncio
 
 from ..replay.clock import monotonic_ns, sleep_until
+from .provenance import Boundary
 from ..replay.driver import Operation
 
 
@@ -15,6 +16,7 @@ async def play_burst(evidence, driver, plan, measure):
     ids = {path: i for i, path in enumerate(ready["paths"][base:], base)}
     driver.attempts.update(enumerate(ready["attempts"]))
     request = driver.fixtures.request
+    boundary = Boundary(driver, evidence)
     operations, receipts, reports, barriers = [], [], [], {}
     first = asyncio.Event()
     ordinary = asyncio.Event()
@@ -94,7 +96,7 @@ async def play_burst(evidence, driver, plan, measure):
                 group.create_task(receive(waiting.get_nowait(), batch))
 
     try:
-        start = await request("start", None, measure=measure)
+        start = await boundary.record("start", measure=measure)
         async with asyncio.TaskGroup() as group:
             listener = group.create_task(listen(group))
             workers = [group.create_task(report()) for _ in range(spec["report_lanes"])]
@@ -122,7 +124,7 @@ async def play_burst(evidence, driver, plan, measure):
             listener.cancel()
             for worker in workers:
                 worker.cancel()
-        await request("finish", None)
+        await boundary.record("finish")
     finally:
         evidence.write_json("barriers.json", barriers)
         evidence.write_json("operations.json", operations)
