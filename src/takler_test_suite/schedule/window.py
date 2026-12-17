@@ -6,6 +6,7 @@ import json
 from ..replay.clock import monotonic_ns, sleep_until
 from ..replay.driver import Operation, session
 from ..replay.environment import sample_resources
+from .audit import audit
 from .plan import fingerprint
 
 
@@ -101,6 +102,7 @@ async def run(evidence, plan, *, measure=True):
 
     service = read("service")
     return dict(
+        latency_ms=audit(evidence, measure),
         mode=read("ready")["mode"],
         plan=fingerprint(plan),
         measured=measure,
