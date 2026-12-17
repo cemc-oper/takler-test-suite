@@ -1,5 +1,6 @@
 """Frozen load and graph. Positions are leaf ranks in native preorder."""
 
+from datetime import datetime
 import hashlib
 import json
 from random import Random
@@ -8,9 +9,9 @@ from takler.core import NodeStatus, Task
 from takler.serialization.builder import walk
 
 from ..replay.samples import SEED, load
-from ..replay.tree import SMALL, build
+from ..replay.tree import MARKER, SMALL, build
 
-WINDOWS = ("smoke", "idle", "chain")
+WINDOWS = ("smoke", "idle", "chain", "clock", "limit", "mixed")
 KINDS = ("done", "event", "meter", "force")
 
 
@@ -21,6 +22,68 @@ def fingerprint(data):
 def inputs(window):
     if window not in WINDOWS:
         raise ValueError(window)
+    if window == "mixed":
+        # Keep every chain offset and rank identical to the uncontended group.
+        return dict(
+            inputs("chain"),
+            window=window,
+            load=dict(
+                first=12000,
+                meters=201,
+                writes=231,
+                reads=600,
+                at_ns=15_000_000_000,
+                width_ns=1_000_000_000,
+            ),
+        )
+    if window == "clock":
+        rows = [
+            dict(
+                id=i,
+                source=50000 + i,
+                target=i if i % 2 == 0 else 106300 - i,
+                kind="meter" if i < 60 else "event",
+                position="front" if i % 2 == 0 else "tail",
+                time_only=i < 60,
+                offset_ns=(i - 60 + (i >= 60)) * 100_000_000,
+            )
+            for i in range(120)
+        ]
+        return dict(
+            inputs("idle"), window=window, rows=rows, seconds=7, lead_seconds=60
+        )
+    if window == "limit":
+        # One withdrawn entry in f000. Another Flow becomes ready during that
+        # interval. The third Flow has its own independent capacity.
+        jobs = [
+            (0, 200, 1000),
+            (1, 1500, 180),
+            (6300, 550, 1000),
+            (2, 1600, 180),
+            (6301, 1700, 180),
+            (6302, 1800, 180),
+            (27000, 350, 400),
+            (27001, 500, 180),
+        ]
+        rows = [
+            dict(
+                id=i,
+                kind="force",
+                source=50000 + i,
+                target=rank,
+                offset_ns=ms * 1_000_000,
+                hold_ns=hold * 1_000_000,
+                position="shared" if i < 6 else "independent",
+            )
+            for i, (rank, ms, hold) in enumerate(jobs)
+        ]
+        return dict(
+            inputs("idle"),
+            window=window,
+            rows=rows,
+            seconds=2,
+            withdraw=dict(actor=1, set_ns=300_000_000, clear_ns=450_000_000),
+        )
     smoke = window == "smoke"
     shape = SMALL if smoke else load()[1]
     rng = Random(SEED)
@@ -57,12 +120,29 @@ def inputs(window):
 
 
 def graph(plan):
+    return prepare_graph(plan)[:3]
+
+
+def prepare_graph(plan, due_wall_ns=None):
     shape = SMALL if plan["window"] == "smoke" else load()[1]
     tree = build(shape, {"phases": [], "steps": []}, begin=False)
     bunch = tree.bunch
     leaves = [n for n in walk(bunch) if isinstance(n, Task)]
     if len(leaves) != plan["leaves"]:
         raise ValueError("leaf count")
+    extras = []
+    if "load" in plan:
+        load_spec = plan["load"]
+        count = load_spec["meters"] + load_spec["writes"]
+        extras = leaves[load_spec["first"] : load_spec["first"] + count + 1]
+        for i, task in enumerate(extras):
+            if i < load_spec["meters"] or i == count:
+                task.add_meter("progress", 0, 100)
+            else:
+                task.add_parameter(MARKER, "unset")
+    if plan["window"] == "limit":
+        for pool, rank in (("shared", 0), ("independent", 27000)):
+            leaves[rank].get_flow().add_limit(pool, 1)
     actors = []
     targets = []
     for row in plan["rows"]:
@@ -79,19 +159,31 @@ def graph(plan):
             condition = f":{name} == set"
         # add_trigger(parse=True) resolves in one Flow. The reference graph
         # uses absolute paths across all twelve Flows, as in a loaded definition.
-        target.add_trigger(source.node_path + condition)
-        target.trigger_expression.parse_expression()
-        target.trigger_expression.ast.set_parent_node(target, bunch=bunch)
+        if not row.get("time_only"):
+            target.add_trigger(source.node_path + condition)
+            target.trigger_expression.parse_expression()
+            target.trigger_expression.ast.set_parent_node(target, bunch=bunch)
+        if plan["window"] == "clock":
+            target.add_time(
+                datetime.fromtimestamp(due_wall_ns // 10**9).strftime("%H:%M")
+            )
+        if plan["window"] == "limit":
+            pool = row["position"]
+            owner = leaves[0 if pool == "shared" else 27000].get_flow()
+            target.add_in_limit(pool, owner.node_path)
         actors.append(source)
         targets.append(target)
     for flow in bunch.flows.values():
         flow.begin()
-    selected = {id(n) for n in actors + targets}
-    if len(selected) != len(actors) + len(targets):
+    selected = {id(n) for n in actors + targets + extras}
+    if len(selected) != len(actors) + len(targets) + len(extras):
         raise ValueError("overlapping chains")
+    if extras:
+        for node in extras[plan["load"]["meters"] :]:
+            selected.remove(id(node))
     for task in leaves:
         if id(task) not in selected:
             task.suspend()
         if task.state.node_status != NodeStatus.queued:
             raise ValueError("non-queued initial state")
-    return bunch, actors, targets
+    return bunch, actors, targets, extras

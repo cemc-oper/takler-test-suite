@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import time
 
 from ..replay.clock import monotonic_ns, sleep_until
 from ..replay.driver import Operation, session
 from ..replay.environment import sample_resources
 from .audit import audit
 from .plan import fingerprint
+from .traffic import Traffic, wall_time
 
 
 async def play(evidence, driver, plan, measure):
@@ -21,27 +23,46 @@ async def play(evidence, driver, plan, measure):
     rows = plan["rows"]
     n = len(rows)
     driver.attempts.update(enumerate(ready["attempts"]))
-    targets = {path: i + n for i, path in enumerate(ready["paths"][n:])}
+    driver.attempts.update(enumerate(ready["extra_attempts"], 2 * n))
+    targets = {path: i + n for i, path in enumerate(ready["paths"][n : 2 * n])}
+    traffic = Traffic(driver, plan)
+    await traffic.prepare()
     operations, receipts, reports = [], [], []
     complete = asyncio.Event()
     if not n:
         complete.set()
     start = await driver.fixtures.request("start", None, measure=measure)
     zero = start["ns"]
+    wall = ready["due_wall_ns"]
+    if wall and wall - start["utc_ns"] < 10 * 10**9:
+        raise RuntimeError("insufficient time before the selected minute")
 
     async def send(row):
-        planned = zero + row["offset_ns"]
-        await sleep_until(planned / 1e9)
+        if wall:
+            planned = await wall_time(wall + row["offset_ns"])
+        else:
+            planned = zero + row["offset_ns"]
+            await sleep_until(planned / 1e9)
         sent = monotonic_ns()
+        utc_sent = time.time_ns()
         op = Operation(str(row["id"]), 0, row["id"], row["kind"])
         reply = await driver.call(op)
         operations.append(
-            dict(id=row["id"], planned=planned, sent=sent, ack=monotonic_ns(), **reply)
+            dict(
+                id=row["id"],
+                planned=planned,
+                sent=sent,
+                utc_sent=utc_sent,
+                ack=monotonic_ns(),
+                **reply,
+            )
         )
 
     async def report(receipt):
         actor = targets[receipt["path"]]
         for kind in ("init", "done"):
+            if kind == "done" and (hold := rows[actor - n].get("hold_ns")):
+                await sleep_until((receipt["accepted"] + hold) / 1e9)
             sent = monotonic_ns()
             reply = await driver.call(
                 Operation(kind, 0, actor, kind), attempt_override=receipt["attempt"]
@@ -64,15 +85,24 @@ async def play(evidence, driver, plan, measure):
             executor = tasks.create_task(accept())
             for row in rows:
                 tasks.create_task(send(row))
-            await sleep_until(zero / 1e9 + plan["seconds"])
+            background = [
+                tasks.create_task(traffic.send(zero, *step)) for step in traffic.steps
+            ]
+            if wall:
+                await wall_time(wall + plan["seconds"] * 10**9)
+            else:
+                await sleep_until(zero / 1e9 + plan["seconds"])
             try:
                 async with asyncio.timeout(plan["drain_seconds"]):
                     await complete.wait()
+                    await asyncio.gather(*background)
             except TimeoutError:
                 evidence.record("drain_timeout")
             await driver.fixtures.request("finish", None)
             executor.cancel()
     finally:
+        traffic.close()
+        evidence.write_json("traffic.json", traffic.rows)
         evidence.write_json("operations.json", operations)
         evidence.write_json("receipts.json", receipts)
         evidence.write_json("reports.json", reports)

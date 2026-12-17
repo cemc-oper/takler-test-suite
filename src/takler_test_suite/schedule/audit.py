@@ -1,12 +1,13 @@
 """Offline accounting from frozen ranks, RPCs, service samples and receipts."""
 
+from bisect import bisect_left
 from collections import defaultdict
 from hashlib import blake2s
 import json
 from math import ceil
 from random import Random
 
-from ..replay.samples import SEED, load
+from ..replay.samples import SEED, WRITE, load
 from ..replay.tree import SMALL
 from .plan import fingerprint, inputs
 
@@ -80,7 +81,19 @@ def reconcile(data, measure=True):
     )
     paths = ranks(SMALL if plan["window"] == "smoke" else load()[1])
     expected = [paths[r[k]] for k in ("source", "target") for r in rows]
+    if "load" in plan:
+        load_spec = plan["load"]
+        first = load_spec["first"]
+        expected += paths[first : first + load_spec["meters"] + load_spec["writes"] + 1]
     require(ready["paths"] == expected, "graph", "rank mismatch")
+    require(len(set(expected)) == len(expected), "graph", "overlap")
+    if ready["mode"] == "candidate":
+        require(
+            ready["references"] == sum(not r.get("time_only", False) for r in rows)
+            and ready["interval"] == plan["interval"],
+            "graph",
+            "references or interval",
+        )
     require(
         len(paths) == plan["leaves"]
         and service["final"]["count"]
@@ -109,8 +122,16 @@ def reconcile(data, measure=True):
         receipts[rec["path"]].append(rec)
     for report in data["reports"]:
         reports[report["path"], report["kind"]].append(report)
+    notified = samples["", "notified"]
+    picked = samples["", "picked"]
     results = []
-    attempts = set(ready["attempts"])
+    due = clock_boundary(service, ready) if plan["window"] == "clock" else None
+    attempts = set(ready["attempts"] + ready.get("extra_attempts", []))
+    require(
+        len(attempts) == len(ready["attempts"]) + len(ready.get("extra_attempts", [])),
+        "graph",
+        "actor identity",
+    )
     final = service["final"]["tasks"]
     for r in rows:
         i = r["id"]
@@ -121,16 +142,31 @@ def reconcile(data, measure=True):
             require(op["target"] == src + ":ready", i, "force target")
         else:
             require(op["attempt"] == ready["attempts"][i], i, "source attempt")
+        if due:
+            utc_due = ready["due_wall_ns"] + r["offset_ns"]
+            require(
+                op["utc_sent"] >= utc_due
+                and abs(op["utc_sent"] - utc_due - (op["sent"] - op["planned"]))
+                < 10_000_000,
+                i,
+                "wall input clock",
+            )
+        else:
+            require(
+                op["planned"] == service["start"]["ns"] + r["offset_ns"],
+                i,
+                "input clock",
+            )
         require(
-            op["planned"] == service["start"]["ns"] + r["offset_ns"]
-            and op["planned"] <= op["sent"] <= op["ack"],
+            op["planned"] <= op["sent"] <= op["ack"],
             i,
             "input clock",
         )
         source = final[src]
         require(
             source["status"] == ("complete" if r["kind"] == "done" else "active")
-            and source["attempt"] == ready["attempts"][i],
+            and source["attempt"] == ready["attempts"][i]
+            and source["generation"] == ready["generations"][i],
             i,
             "source identity or state",
         )
@@ -196,8 +232,47 @@ def reconcile(data, measure=True):
                 require(value == 1, i, "authorization try")
             times[kind] = ns
         auth = times["authorized"]
+        eligible = applied
+        flow = "/" + dst.split("/")[1]
+        previous_ticks = [s[0] for s in samples[token(flow), "tick"] if s[0] <= applied]
+        details = dict(
+            observed_phase_ms=(applied - previous_ticks[-1]) / 1e6
+            if previous_ticks
+            else None,
+            cross_flow=src.split("/")[1] != dst.split("/")[1],
+        )
+        if ready["mode"] == "candidate":
+            # The service serializes writers. Pair the write with its first
+            # notification and the batch that consumes that sequence. A cursor
+            # already in progress may check the target before this batch.
+            j = bisect_left(notified, applied, key=lambda s: s[0])
+            require(
+                j < len(notified) and notified[j][0] <= op["ack"],
+                i,
+                "missing notification",
+            )
+            notice = notified[j]
+            k = bisect_left(picked, notice[5], key=lambda s: s[5])
+            details.update(
+                notified=notice[0], picked=picked[k][0] if k < len(picked) else None
+            )
+        if due:
+            ticks = [
+                s
+                for s in samples[token(flow), "tick"]
+                if s[5] * 1000 >= ready["due_wall_ns"]
+            ]
+            require(ticks and ticks[0][0] <= auth, i, "due tick before authorization")
+            require((applied < due) == r["time_only"], i, "wrong side of minute")
+            eligible = due if r["time_only"] else max(applied, due)
+            details.update(
+                due=due,
+                tick=ticks[0][0],
+                tick_ms=(ticks[0][5] * 1000 - ready["due_wall_ns"]) / 1e6,
+                time_only=r["time_only"],
+            )
         require(
-            applied
+            eligible
             <= checked
             <= auth
             <= times["submitted"]
@@ -213,12 +288,14 @@ def reconcile(data, measure=True):
                 id=i,
                 kind=r["kind"],
                 position=r["position"],
-                ready=applied,
+                ready=eligible,
+                applied=applied,
+                **details,
                 checked=checked,
                 **times,
                 phase=(applied - service["start"]["ns"]) // 10**9 % 10,
                 accepted=rec["accepted"],
-                latency_ms=(auth - applied) / 1e6,
+                latency_ms=(auth - eligible) / 1e6,
                 response_ms=(op["ack"] - op["planned"]) / 1e6,
             )
         )
@@ -236,13 +313,19 @@ def reconcile(data, measure=True):
             "totals",
             "unexpected authorization",
         )
+    if "load" in plan or "withdraw" in plan:
+        check_traffic(data, samples, measure)
+    if "withdraw" in plan and measure:
+        limit_intervals(data, results)
     return results
 
 
 def read(directory):
+    names = ["plan", "ready", "operations", "receipts", "reports", "service"]
+    if (directory / "traffic.json").exists():
+        names.append("traffic")
     return {
-        name: json.loads((directory / f"{name}.json").read_text())
-        for name in ("plan", "ready", "operations", "receipts", "reports", "service")
+        name: json.loads((directory / f"{name}.json").read_text()) for name in names
     }
 
 
@@ -256,3 +339,190 @@ def audit(evidence, measure=True):
         raise
     evidence.write_json("matched.json", rows)
     return distribution(r["latency_ms"] for r in rows)
+
+
+def clock_boundary(service, ready):
+    """Interpolate two measurements bracketing the minute on the service."""
+    due = ready["due_wall_ns"]
+    require(
+        due % 60_000_000_000 == 0
+        and due - service["start"]["utc_ns"] >= 10_000_000_000,
+        "clock",
+        "minute or lead",
+    )
+    clocks = service["clocks"]
+    crossings = [(a, b) for a, b in zip(clocks, clocks[1:]) if a[1] < due <= b[1]]
+    a, b = one(crossings, "clock", "wall crossing")
+    require(
+        0 < b[0] - a[0] < 100_000_000 and 0 < b[1] - a[1] < 100_000_000,
+        "clock",
+        "uncertain wall alignment",
+    )
+    return a[0] + (due - a[1]) * (b[0] - a[0]) // (b[1] - a[1])
+
+
+def check_traffic(data, samples, measure):
+    plan = data["plan"]
+    ready = data["ready"]
+    final = data["service"]["final"]["tasks"]
+    start = data["service"]["start"]["ns"]
+    seen = {}
+    for row in data.get("traffic", []):
+        key = (row["kind"], row["index"])
+        require(key not in seen, key, "duplicate traffic")
+        seen[key] = row
+
+    def check(kind, i, actor, offset):
+        key = kind, i
+        row = seen.pop(key, None)
+        require(row is not None, key, "missing traffic")
+        require(
+            row["actor"] == actor
+            and row["planned"] == start + offset
+            and row["planned"] <= row["sent"] <= row["ack"]
+            and row["flag"] == 0,
+            key,
+            "traffic result or clock",
+        )
+        if kind == "ping":
+            return row
+        path = ready["paths"][-1 if actor is None else actor]
+        require(row["path"] == path, key, "traffic destination")
+        if kind == "query":
+            require(
+                row["meter"] == 0
+                and final[path]["meters"]
+                == [dict(name="progress", min_value=0, max_value=100, value=0)],
+                key,
+                "point read",
+            )
+        elif kind in ("set", "clear"):
+            require(
+                row["target"] == path + ":ready" and row["effect"] == "applied",
+                key,
+                "withdrawal",
+            )
+        elif kind == WRITE:
+            require(
+                row["previous_version"] < row["version"]
+                and row["value"] == final[path]["marker"] == f"value-{actor}-0"
+                and not final[path]["tries"],
+                key,
+                "marker version or value",
+            )
+        else:
+            require(
+                row["attempt"] == ready["extra_attempts"][i] == final[path]["attempt"]
+                and final[path]["meters"]
+                == [dict(name="progress", min_value=0, max_value=100, value=1)]
+                and final[path]["status"] == "active",
+                key,
+                "background report",
+            )
+        if measure and kind != "query":
+            one(
+                [
+                    s
+                    for s in samples[token(path), "applied"]
+                    if row["sent"] <= s[0] <= row["ack"]
+                ],
+                key,
+                "effective traffic",
+            )
+        return row
+
+    if "load" in plan:
+        counts = plan["load"]
+        base = len(plan["rows"]) * 2
+        for kind, n, first in (
+            ("meter", counts["meters"], base),
+            (WRITE, counts["writes"], base + counts["meters"]),
+        ):
+            for i in range(n):
+                check(kind, i, first + i, counts["at_ns"] + counts["width_ns"] * i // n)
+        for i in range(counts["reads"]):
+            for kind in ("ping", "query"):
+                check(kind, i, None, i * 100_000_000)
+    if "withdraw" in plan:
+        w = plan["withdraw"]
+        first = check("set", 0, w["actor"], w["set_ns"])
+        last = check("clear", 0, w["actor"], w["clear_ns"])
+        require(first["ack"] <= last["sent"], "limit", "withdraw order")
+    require(not seen, "totals", "extra traffic")
+
+
+def limit_intervals(data, rows):
+    service = data["service"]
+    pools = service["final"]["limits"]
+    require(
+        {k: v for k, v in pools.items() if v}
+        == {
+            "f000": [dict(name="shared", value=0, limit=1)],
+            "f002": [dict(name="independent", value=0, limit=1)],
+        },
+        "limit",
+        "pool not released",
+    )
+    releases = [s[0] for s in service["samples"] if s[1] == "limit_free"]
+    require(len(releases) == len(rows), "limit", "release count")
+    by_pool = defaultdict(list)
+    for r in rows:
+        by_pool[r["position"]].append(r)
+        hold = data["plan"]["rows"][r["id"]]["hold_ns"]
+        require(r["complete"] >= r["accepted"] + hold, r["id"], "short hold")
+    for pool, entries in by_pool.items():
+        previous = 0
+        intervals = []
+        for rank, r in enumerate(sorted(entries, key=lambda r: r["authorized"])):
+            require(previous <= r["authorized"], r["id"], "overlapping limit holders")
+            free = next((time for time in releases if time >= r["complete"]), None)
+            require(free is not None, r["id"], "missing release")
+            releases.remove(free)
+            r.update(
+                order=rank,
+                limit_free=free,
+                limit_wait_ms=sum(
+                    max(0, end - max(start, r["ready"])) for start, end in intervals
+                )
+                / 1e6,
+                after_limit_ms=(r["authorized"] - max(previous, r["ready"])) / 1e6,
+            )
+            intervals.append((r["authorized"], free))
+            previous = free
+    changes = {r["kind"]: r for r in data["traffic"]}
+    source = data["ready"]["paths"][data["plan"]["withdraw"]["actor"]]
+
+    def effective(op):
+        return one(
+            [
+                s[0]
+                for s in service["samples"]
+                if s[1:3] == ["applied", token(source)]
+                and op["sent"] <= s[0] <= op["ack"]
+            ],
+            "limit",
+            "withdrawal write",
+        )
+
+    first, last = effective(changes["set"]), effective(changes["clear"])
+    require(
+        rows[0]["authorized"] <= first < last <= rows[0]["complete"] < rows[1]["ready"],
+        "limit",
+        "not withdrawn under contention",
+    )
+    rows[1].update(withdrawn_ms=(last - first) / 1e6)
+    require(
+        rows[0]["order"] == 0 and rows[2]["order"] == 1 and rows[1]["order"] > 1,
+        "limit",
+        "withdrawn head or cross-flow handoff",
+    )
+    require(
+        rows[0]["authorized"] <= rows[6]["authorized"] < rows[0]["complete"],
+        "limit",
+        "independent pool blocked",
+    )
+    require(
+        {r["id"] for r in rows if r["limit_wait_ms"] > 0} >= {2, 7},
+        "limit",
+        "missing contention",
+    )

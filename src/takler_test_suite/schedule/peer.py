@@ -8,6 +8,7 @@ import resource
 import socket
 import sys
 import time
+from types import SimpleNamespace
 
 from takler._native.timing import ScheduleTiming
 from takler.core import NodeStatus
@@ -17,7 +18,10 @@ from takler.server.scheduler import Scheduler
 
 from ..replay.clock import monotonic_ns
 from ..replay.environment import logging_backend
-from .plan import graph, inputs, fingerprint
+from ..replay.peer import fixture
+from ..replay.samples import WRITE
+from ..replay.tree import MARKER
+from .plan import prepare_graph, inputs, fingerprint
 
 
 def sample():
@@ -33,7 +37,7 @@ def sample():
     )
 
 
-async def observe(scheduler, writer, targets, progress):
+async def observe(scheduler, writer, targets, progress, clocks):
     """Forward actual submitted identities independently of diagnostic samples."""
     changes = scheduler.query_changes
     revision = changes.revision
@@ -42,7 +46,10 @@ async def observe(scheduler, writer, targets, progress):
     while True:
         started = monotonic_ns()
         await asyncio.sleep(0.005 if targets else 0.1)
-        progress.append(monotonic_ns() - started)
+        now = monotonic_ns()
+        progress.append(now - started)
+        if clocks is not None:
+            clocks.append((now, time.time_ns(), asyncio.get_running_loop().time()))
         if not targets or changes.revision == revision:
             continue
         batches = changes.since(revision)
@@ -82,17 +89,39 @@ def final_state(scheduler, nodes):
             generation=node["definition_generation"],
             events=node["events"],
             meters=node["meters"],
+            suspended=node["state"]["suspended"],
+            marker=next(
+                (p["value"] for p in node["user_parameters"] if p["name"] == MARKER),
+                None,
+            ),
         )
-    return dict(version=version.state_version, count=len(version.index), tasks=result)
+    limits = {
+        name: version.public_node("/" + name)["limits"]
+        for name in scheduler.bunch.flows
+    }
+    return dict(
+        version=version.state_version,
+        count=len(version.index),
+        tasks=result,
+        limits=limits,
+    )
 
 
 async def serve(sock, window, level):
     configure(level=level)
     reader, writer = await asyncio.open_connection(sock=sock)
     plan = inputs(window)
-    bunch, actors, targets = graph(plan)
+    due_wall_ns = None
+    if window == "clock":
+        due_wall_ns = (
+            ((time.time_ns() // 10**9 + plan["lead_seconds"]) // 60 + 1) * 60 * 10**9
+        )
+    bunch, actors, targets, extras = prepare_graph(plan, due_wall_ns)
+    nodes = actors + targets + extras
+    channels = SimpleNamespace(actors=nodes)
     scheduler = Scheduler(bunch, interval_main_loop=plan["interval"])
-    for task in actors:
+    meter_count = plan.get("load", {}).get("meters", 0)
+    for task in actors + extras[:meter_count]:
         if not task.run():
             raise RuntimeError("source preparation")
         task.init("fixture")
@@ -110,15 +139,20 @@ async def serve(sock, window, level):
             else "periodic",
             plan=fingerprint(plan),
             nodes=len(scheduler.core_backend.tree.nodes),
-            paths=[n.node_path for n in actors + targets],
+            paths=[n.node_path for n in nodes],
+            due_wall_ns=due_wall_ns,
+            interval=scheduler.interval_main_loop,
+            extra_attempts=[n.attempt_id for n in extras[:meter_count]],
+            references=sum(task.trigger_expression is not None for task in targets),
             attempts=[n.attempt_id for n in actors],
-            generations=[n.get_flow().definition_generation for n in actors + targets],
+            generations=[n.get_flow().definition_generation for n in nodes],
             flows=list(bunch.flows),
             clock=sample(),
         )
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         progress = []
+        clocks = [] if window == "clock" else None
         while raw := await reader.readline():
             request = json.loads(raw)
             if request["kind"] == "start" and loop is None:
@@ -126,10 +160,18 @@ async def serve(sock, window, level):
                 scheduler.core_backend.tree.timing = timing
                 start = sample()
                 observer = asyncio.create_task(
-                    observe(scheduler, writer, targets, progress)
+                    observe(scheduler, writer, targets, progress, clocks)
                 )
                 loop = asyncio.create_task(scheduler.run())
                 result = start
+            elif request["kind"] == WRITE and window == "mixed" and loop is not None:
+                if (
+                    not 2 * len(actors) + meter_count
+                    <= request["actor"]
+                    < len(nodes) - 1
+                ):
+                    raise ValueError("undeclared variable target")
+                result = await fixture(scheduler, channels, request)
             elif request["kind"] == "finish" and loop is not None:
                 end = sample()
                 await scheduler.stop()
@@ -142,11 +184,12 @@ async def serve(sock, window, level):
                     start=start,
                     end=end,
                     progress=progress,
+                    clocks=clocks,
                     samples=timing.samples if timing else [],
                     counts=timing.counts if timing else {},
                     dropped=timing.dropped if timing else 0,
                     calls=scheduler.core_backend.calls,
-                    final=final_state(scheduler, actors + targets),
+                    final=final_state(scheduler, nodes),
                     calendars={k: v.calendar.to_dict() for k, v in bunch.flows.items()},
                 )
                 Path("service.json").write_text(json.dumps(data, default=str))

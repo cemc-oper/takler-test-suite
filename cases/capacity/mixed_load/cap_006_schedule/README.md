@@ -2,7 +2,12 @@
 
 ## 前置条件
 
-使用 Linux、Python、回环 gRPC 和配套的 Takler 服务及原生绑定。默认 smoke 只建 12 个叶任务，巡检间隔 150 ms。显式指定 `SCENARIO_SCHEDULE_WINDOW=idle` 或 `chain` 才会构建 106,300 叶树，使用 10 秒巡检，需数 GiB 内存及至少 60 秒。
+使用 Linux、Python、回环 gRPC 和配套的 Takler 服务及原生绑定。默认 smoke 只建 12 个叶任务，巡检间隔 150 ms。通过 `SCENARIO_SCHEDULE_WINDOW` 显式选择大树，构建 106,300 个叶任务，使用 10 秒巡检，需数 GiB 内存。
+
+- `idle` 和 `chain` 保留冻结的 60 秒周期对照输入。
+- `mixed` 在同一组 480 条短链上叠加 201 次 Meter 上报、231 次已有变量写入、600 次 Ping 和 600 次 Meter 点读。
+- `clock` 选择未来的本地分钟，60 个目标只等时间，另 60 个还需分钟后的事件。服务采集墙钟与单调时钟交点。
+- `limit` 在两个 Flow 间共享容量 1，增加撤销、重放和另一个独立资源作为对照。
 
 ## 场景步骤
 

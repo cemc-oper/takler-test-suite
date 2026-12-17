@@ -61,3 +61,12 @@ def test_first_mismatch(evidence, fault, reason):
     with pytest.raises(Difference, match=reason) as caught:
         reconcile(data)
     assert caught.value.item == 0
+
+
+def test_effective_write_and_wakeup_are_independent_evidence(evidence):
+    data = deepcopy(evidence)
+    assert data["ready"]["mode"] == "candidate"
+    samples = data["service"]["samples"]
+    samples[:] = [sample for sample in samples if sample[1] != "notified"]
+    with pytest.raises(Difference, match="missing notification"):
+        reconcile(data)
