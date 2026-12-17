@@ -1,0 +1,111 @@
+"""Absolute-time driver and independent mock executor for CAP-006."""
+
+import asyncio
+import json
+
+from ..replay.clock import monotonic_ns, sleep_until
+from ..replay.driver import Operation, session
+from ..replay.environment import sample_resources
+from .plan import fingerprint
+
+
+async def play(evidence, driver, plan, measure):
+    ready = driver.ready
+    if (
+        ready["plan"] != fingerprint(plan)
+        or ready["nodes"] != plan["leaves"] + plan["ancestors"]
+    ):
+        raise ValueError("peer graph mismatch")
+    evidence.write_json("ready.json", ready)
+    rows = plan["rows"]
+    n = len(rows)
+    driver.attempts.update(enumerate(ready["attempts"]))
+    targets = {path: i + n for i, path in enumerate(ready["paths"][n:])}
+    operations, receipts, reports = [], [], []
+    complete = asyncio.Event()
+    if not n:
+        complete.set()
+    start = await driver.fixtures.request("start", None, measure=measure)
+    zero = start["ns"]
+
+    async def send(row):
+        planned = zero + row["offset_ns"]
+        await sleep_until(planned / 1e9)
+        sent = monotonic_ns()
+        op = Operation(str(row["id"]), 0, row["id"], row["kind"])
+        reply = await driver.call(op)
+        operations.append(
+            dict(id=row["id"], planned=planned, sent=sent, ack=monotonic_ns(), **reply)
+        )
+
+    async def report(receipt):
+        actor = targets[receipt["path"]]
+        for kind in ("init", "done"):
+            sent = monotonic_ns()
+            reply = await driver.call(
+                Operation(kind, 0, actor, kind), attempt_override=receipt["attempt"]
+            )
+            reports.append(dict(kind=kind, sent=sent, ack=monotonic_ns(), **reply))
+        if len(reports) >= 2 * n:
+            complete.set()
+
+    async def accept():
+        async with asyncio.TaskGroup() as tasks:
+            while True:
+                item = await driver.fixtures.submissions.get()
+                receipt = dict(item, accepted=monotonic_ns())
+                receipts.append(receipt)
+                if receipt["path"] in targets:
+                    tasks.create_task(report(receipt))
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            executor = tasks.create_task(accept())
+            for row in rows:
+                tasks.create_task(send(row))
+            await sleep_until(zero / 1e9 + plan["seconds"])
+            try:
+                async with asyncio.timeout(plan["drain_seconds"]):
+                    await complete.wait()
+            except TimeoutError:
+                evidence.record("drain_timeout")
+            await driver.fixtures.request("finish", None)
+            executor.cancel()
+    finally:
+        evidence.write_json("operations.json", operations)
+        evidence.write_json("receipts.json", receipts)
+        evidence.write_json("reports.json", reports)
+
+
+async def run(evidence, plan, *, measure=True):
+    evidence.write_json("plan.json", plan)
+    async with session(
+        evidence.directory,
+        plan["window"],
+        startup=240,
+        shutdown=40,
+        peer="takler_test_suite.schedule.peer",
+    ) as driver:
+        stop = asyncio.Event()
+        monitor = asyncio.create_task(
+            sample_resources(evidence.directory, driver.ready["pid"], stop)
+        )
+        try:
+            await play(evidence, driver, plan, measure)
+        finally:
+            stop.set()
+            await monitor
+
+    def read(name):
+        return json.loads((evidence.directory / f"{name}.json").read_text())
+
+    service = read("service")
+    return dict(
+        mode=read("ready")["mode"],
+        plan=fingerprint(plan),
+        measured=measure,
+        calls=service["calls"],
+        received=len(read("receipts")),
+        authorized=service["counts"].get("authorized", 0),
+        dropped=service["dropped"],
+    )

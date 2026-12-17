@@ -545,3 +545,16 @@ capabilities = ["synthetic_replay", "window_balance", "public_snapshot"]
 profiles = ["local"]
 status = "executable"
 entry = "cases/capacity/mixed_load/cap_005_replay/case.py"
+
+[[cases]]
+id = "CAP-006"
+title = "真实调度与外部受理核对"
+area = "capacity"
+category = "mixed_load"
+kind = "service"
+difficulty = "L4"
+roles = ["developer", "administrator"]
+capabilities = ["scheduler", "dependency_latency", "submission_receipts"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/capacity/mixed_load/cap_006_schedule/case.py"

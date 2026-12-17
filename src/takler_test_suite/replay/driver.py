@@ -80,6 +80,7 @@ class Fixtures:
         self.sequence = count()
         self.pending = {}
         self.closed = False
+        self.submissions = asyncio.Queue()
 
     async def request(self, kind, actor, **fields):
         if self.closed:
@@ -102,6 +103,9 @@ class Fixtures:
         try:
             while raw := await reader.readline():
                 seq, value = json.loads(raw)
+                if seq == "submission":
+                    self.submissions.put_nowait(value)
+                    continue
                 reply = self.pending.get(seq)
                 if reply is not None and not reply.done():
                     reply.set_result(value)
@@ -226,7 +230,15 @@ class Driver:
 
 
 @asynccontextmanager
-async def session(directory, window="smoke", level="INFO", *, startup=90, shutdown=10):
+async def session(
+    directory,
+    window="smoke",
+    level="INFO",
+    *,
+    startup=90,
+    shutdown=10,
+    peer="takler_test_suite.replay.peer",
+):
     ready = {}
     writer = None
     parent, child = socket.socketpair()
@@ -235,7 +247,7 @@ async def session(directory, window="smoke", level="INFO", *, startup=90, shutdo
             sys.executable,
             "-B",
             "-m",
-            "takler_test_suite.replay.peer",
+            peer,
             str(child.fileno()),
             window,
             level,
