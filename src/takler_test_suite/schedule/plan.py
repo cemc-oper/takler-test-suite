@@ -77,7 +77,11 @@ def graph(plan):
             name = "ready" if kind == "force" else "e0"
             source.add_event(name)
             condition = f":{name} == set"
-        target.add_trigger(source.node_path + condition, parse=True)
+        # add_trigger(parse=True) resolves in one Flow. The reference graph
+        # uses absolute paths across all twelve Flows, as in a loaded definition.
+        target.add_trigger(source.node_path + condition)
+        target.trigger_expression.parse_expression()
+        target.trigger_expression.ast.set_parent_node(target, bunch=bunch)
         actors.append(source)
         targets.append(target)
     for flow in bunch.flows.values():
