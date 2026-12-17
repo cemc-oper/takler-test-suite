@@ -266,7 +266,8 @@ async def session(
         child.close()
         try:
             reader, writer = await asyncio.open_connection(
-                sock=parent, limit=1024 * 1024
+                sock=parent,
+                limit=4 * 1024 * 1024 if window == "burst-14040-slow" else 1024 * 1024,
             )
             try:
                 raw = await asyncio.wait_for(reader.readline(), startup)

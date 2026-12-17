@@ -120,6 +120,13 @@ async def serve(sock, window, level):
     nodes = actors + targets + extras
     channels = SimpleNamespace(actors=nodes)
     scheduler = Scheduler(bunch, interval_main_loop=plan["interval"])
+    external = None
+    observed = targets
+    if "gates" in plan:
+        from .external import External
+
+        external = External(scheduler, plan, writer, targets)
+        observed = [n for n in targets if n.node_path not in external.shells]
     meter_count = plan.get("load", {}).get("meters", 0)
     for task in actors + extras[:meter_count]:
         if not task.run():
@@ -156,11 +163,12 @@ async def serve(sock, window, level):
         while raw := await reader.readline():
             request = json.loads(raw)
             if request["kind"] == "start" and loop is None:
-                timing = ScheduleTiming(200000) if request["measure"] else None
+                capacity = 2_000_000 if window == "burst-14040-slow" else 200_000
+                timing = ScheduleTiming(capacity) if request["measure"] else None
                 scheduler.core_backend.tree.timing = timing
                 start = sample()
                 observer = asyncio.create_task(
-                    observe(scheduler, writer, targets, progress, clocks)
+                    observe(scheduler, writer, observed, progress, clocks)
                 )
                 loop = asyncio.create_task(scheduler.run())
                 result = start
@@ -194,6 +202,8 @@ async def serve(sock, window, level):
                 )
                 Path("service.json").write_text(json.dumps(data, default=str))
                 result = end
+            elif external is not None and loop is not None:
+                result = external.handle(request)
             else:
                 raise ValueError("invalid fixture request")
             writer.write(json.dumps([request["seq"], result]).encode() + b"\n")

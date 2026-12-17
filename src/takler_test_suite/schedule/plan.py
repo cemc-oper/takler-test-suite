@@ -11,7 +11,13 @@ from takler.serialization.builder import walk
 from ..replay.samples import SEED, load
 from ..replay.tree import MARKER, SMALL, build
 
-WINDOWS = ("smoke", "idle", "chain", "clock", "limit", "mixed")
+BURSTS = tuple(
+    f"burst-{size}-{mode}"
+    for size in (16, 128, 129, 512, 1681)
+    for mode in ("fast", "slow")
+)
+DIAGNOSTICS = ("burst-16-overflow", "burst-14040-slow")
+WINDOWS = ("smoke", "idle", "chain", "clock", "limit", "mixed", *BURSTS, *DIAGNOSTICS)
 KINDS = ("done", "event", "meter", "force")
 
 
@@ -22,6 +28,48 @@ def fingerprint(data):
 def inputs(window):
     if window not in WINDOWS:
         raise ValueError(window)
+    if window.startswith("burst-"):
+        _, size, mode = window.split("-")
+        size = int(size)
+        limits = (4, 2, 2) if mode == "overflow" else (128, 16, 256)
+        # One event fans out to the large Flow and an ordinary task. A second
+        # one adds three shells in the next Flow while the first is draining.
+        rows = []
+        for name, rank, count, gate in (
+            ("large", 6287, size, 0),
+            ("small", 26313, 3, 1),
+            ("ordinary", 28802, 1, 0),
+        ):
+            for i in range(count):
+                rows.append(
+                    dict(
+                        id=len(rows),
+                        source=50000 + gate,
+                        actor=gate,
+                        target=rank + i,
+                        kind="event",
+                        position=name,
+                        shell=name != "ordinary",
+                    )
+                )
+        return dict(
+            inputs("idle"),
+            window=window,
+            rows=rows,
+            seconds=0,
+            gates=[50000, 50001],
+            burst=dict(
+                size=size,
+                slow=mode != "fast",
+                pending=limits[0],
+                running=limits[1],
+                cache=limits[2],
+                gate_ns=200_000_000,
+                batch_ns=20_000_000,
+                barrier_seconds=45,
+                report_lanes=16,
+            ),
+        )
     if window == "mixed":
         # Keep every chain offset and rank identical to the uncontended group.
         return dict(
@@ -143,7 +191,13 @@ def prepare_graph(plan, due_wall_ns=None):
     if plan["window"] == "limit":
         for pool, rank in (("shared", 0), ("independent", 27000)):
             leaves[rank].get_flow().add_limit(pool, 1)
-    actors = []
+    if "gates" in plan:
+        from .external import configure_shells
+
+        configure_shells(plan, leaves)
+    actors = [leaves[i] for i in plan.get("gates", [])]
+    for task in actors:
+        task.add_event("e0")
     targets = []
     for row in plan["rows"]:
         source, target = leaves[row["source"]], leaves[row["target"]]
@@ -155,7 +209,8 @@ def prepare_graph(plan, due_wall_ns=None):
             condition = ":progress >= 1"
         else:
             name = "ready" if kind == "force" else "e0"
-            source.add_event(name)
+            if "gates" not in plan:
+                source.add_event(name)
             condition = f":{name} == set"
         # add_trigger(parse=True) resolves in one Flow. The reference graph
         # uses absolute paths across all twelve Flows, as in a loaded definition.
@@ -171,7 +226,8 @@ def prepare_graph(plan, due_wall_ns=None):
             pool = row["position"]
             owner = leaves[0 if pool == "shared" else 27000].get_flow()
             target.add_in_limit(pool, owner.node_path)
-        actors.append(source)
+        if "gates" not in plan:
+            actors.append(source)
         targets.append(target)
     for flow in bunch.flows.values():
         flow.begin()

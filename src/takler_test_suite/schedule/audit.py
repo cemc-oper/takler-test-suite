@@ -80,7 +80,8 @@ def reconcile(data, measure=True):
         "input mismatch",
     )
     paths = ranks(SMALL if plan["window"] == "smoke" else load()[1])
-    expected = [paths[r[k]] for k in ("source", "target") for r in rows]
+    sources = plan["gates"] if "gates" in plan else [r["source"] for r in rows]
+    expected = [paths[i] for i in sources] + [paths[r["target"]] for r in rows]
     if "load" in plan:
         load_spec = plan["load"]
         first = load_spec["first"]
@@ -136,12 +137,13 @@ def reconcile(data, measure=True):
     for r in rows:
         i = r["id"]
         src, dst = paths[r["source"]], paths[r["target"]]
-        op = one(operations[i], i, "input")
+        actor = r.get("actor", i)
+        op = one(operations[actor], i, "input")
         require(not op["flag"] and op["path"] == src, i, "input target or response")
         if r["kind"] == "force":
             require(op["target"] == src + ":ready", i, "force target")
         else:
-            require(op["attempt"] == ready["attempts"][i], i, "source attempt")
+            require(op["attempt"] == ready["attempts"][actor], i, "source attempt")
         if due:
             utc_due = ready["due_wall_ns"] + r["offset_ns"]
             require(
@@ -151,6 +153,13 @@ def reconcile(data, measure=True):
                 i,
                 "wall input clock",
             )
+        elif "burst" in plan:
+            if not actor:
+                require(
+                    op["planned"] == service["start"]["ns"] + plan["burst"]["gate_ns"],
+                    i,
+                    "gate clock",
+                )
         else:
             require(
                 op["planned"] == service["start"]["ns"] + r["offset_ns"],
@@ -165,8 +174,8 @@ def reconcile(data, measure=True):
         source = final[src]
         require(
             source["status"] == ("complete" if r["kind"] == "done" else "active")
-            and source["attempt"] == ready["attempts"][i]
-            and source["generation"] == ready["generations"][i],
+            and source["attempt"] == ready["attempts"][actor]
+            and source["generation"] == ready["generations"][actor],
             i,
             "source identity or state",
         )
@@ -181,7 +190,7 @@ def reconcile(data, measure=True):
             name = "ready" if r["kind"] == "force" else "e0"
             require(source["events"] == [dict(name=name, value=True)], i, "event")
         rec = one(receipts[dst], i, "receipt")
-        generation = ready["generations"][i + len(rows)]
+        generation = ready["generations"][i + len(sources)]
         attempt = rec["attempt"]
         require(rec["generation"] == generation, i, "receipt generation")
         require(
@@ -221,7 +230,12 @@ def reconcile(data, measure=True):
             i,
             "effective write",
         )[0]
-        checked = one(samples[token(dst), "checked"], i, "checked")[0]
+        checks = samples[token(dst), "checked"]
+        if "burst" in plan:
+            require(checks, i, "missing check")
+            checked = checks[0][0]
+        else:
+            checked = one(checks, i, "checked")[0]
         times = {}
         for kind in ("authorized", "submitted", "init", "complete"):
             ns, _, _, a, g, value = one(samples[token(dst), kind], i, kind)
@@ -301,7 +315,8 @@ def reconcile(data, measure=True):
         )
     n = len(rows)
     require(
-        len(data["operations"]) == len(data["receipts"]) == n
+        len(data["operations"]) == len(sources)
+        and len(data["receipts"]) == n
         and len(data["reports"]) == 2 * n,
         "totals",
         "unexpected traffic",
@@ -313,6 +328,10 @@ def reconcile(data, measure=True):
             "totals",
             "unexpected authorization",
         )
+    if "burst" in plan:
+        from .burst_audit import verify
+
+        verify(data, results, samples, measure)
     if "load" in plan or "withdraw" in plan:
         check_traffic(data, samples, measure)
     if "withdraw" in plan and measure:
@@ -322,8 +341,9 @@ def reconcile(data, measure=True):
 
 def read(directory):
     names = ["plan", "ready", "operations", "receipts", "reports", "service"]
-    if (directory / "traffic.json").exists():
-        names.append("traffic")
+    for key in ("traffic", "barriers"):
+        if (directory / f"{key}.json").exists():
+            names.append(key)
     return {
         name: json.loads((directory / f"{name}.json").read_text()) for name in names
     }

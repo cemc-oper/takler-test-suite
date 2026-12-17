@@ -20,6 +20,10 @@ async def play(evidence, driver, plan, measure):
     ):
         raise ValueError("peer graph mismatch")
     evidence.write_json("ready.json", ready)
+    if "burst" in plan:
+        from .burst import play_burst
+
+        return await play_burst(evidence, driver, plan, measure)
     rows = plan["rows"]
     n = len(rows)
     driver.attempts.update(enumerate(ready["attempts"]))
