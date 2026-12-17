@@ -7,3 +7,4 @@
    cli
    configuration
    reports
+   schedule-results
