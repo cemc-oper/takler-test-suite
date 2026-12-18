@@ -12,3 +12,4 @@
    monitor-compatibility
    monitor-faults
    monitor-matrix
+   monitor-results

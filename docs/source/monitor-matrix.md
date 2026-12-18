@@ -2,7 +2,7 @@
 
 ## 条件和负载
 
-单窗调试及独立读者见[场景参考](_generated/cases/cap-007.md)和[准入试验](monitor-admission.md)。正式矩阵使用真实 Python、Go 和终端会话。Linux 上需要同版服务与原生绑定、Go、Rust 工具链信息、Git、tmux、ss、findmnt。使用干净的服务和套件检出，在配套 Go 仓库根目录构建带有 Git 版本记录的探针。
+单窗调试及独立读者见[场景参考](_generated/cases/cap-007.md)和[准入试验](monitor-admission.md)。正式矩阵使用真实 Python、Go 和终端会话。[首批结果](monitor-results.md)列出原始结论、同轮复测和时钟干扰。Linux 上需要同版服务与原生绑定、Go、Rust 工具链信息、Git、tmux、ss、findmnt。使用干净的服务和套件检出，在配套 Go 仓库根目录构建带有 Git 版本记录的探针。
 
 ```bash
 go build -trimpath -o "$PWD/bin/monitor_probe" ./internal/monitorprobe
