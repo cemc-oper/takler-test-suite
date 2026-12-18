@@ -1,5 +1,6 @@
 """Launch a private trial with a one-second sampler outside all measured processes."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -78,15 +79,30 @@ def launch(directory, env, *, timeout=900, case="CAP-007", initial=None):
         ) as process,
     ):
         end = time.monotonic() + timeout
+        index = 0
+        digest = sha256()
         try:
             while True:
                 row = sample(directory, process.pid, initial)
-                stream.write(json.dumps(row) + "\n")
+                row["index"] = index
+                index += 1
+                line = json.dumps(row) + "\n"
+                digest.update(line.encode())
+                stream.write(line)
                 stream.flush()
                 check(row)
                 require(time.monotonic() < end, "window timeout")
                 try:
-                    return process.wait(timeout=LIMITS["sample_seconds"])
+                    result = process.wait(timeout=LIMITS["sample_seconds"])
+                    receipt = dict(
+                        **stamp(),
+                        samples=index,
+                        returncode=result,
+                        sha256=digest.hexdigest(),
+                    )
+                    with (directory / "resources-end.json").open("x") as finished:
+                        json.dump(receipt, finished)
+                    return result
                 except subprocess.TimeoutExpired:
                     continue
         except BaseException as exc:
