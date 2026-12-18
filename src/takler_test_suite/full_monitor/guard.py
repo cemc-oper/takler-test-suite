@@ -27,6 +27,23 @@ def memory():
     }
 
 
+def host_activity():
+    # System-wide counters for overlap checks on the Linux guest. No process
+    # names, arguments, interfaces or other workloads' files are collected.
+    cpu = Path("/proc/stat").read_text().splitlines()[0].split()[1:9]
+    activity = dict(cpu_ticks=list(map(int, cpu)))
+    for kind in ("cpu", "io", "memory"):
+        path = Path("/proc/pressure") / kind
+        if path.exists():
+            first = path.read_text().splitlines()[0]
+            activity[kind + "_stall_us"] = int(first.split("total=")[-1])
+    for line in Path("/proc/vmstat").read_text().splitlines():
+        name, value = line.split()
+        if name in {"pswpin", "pswpout", "pgpgin", "pgpgout"}:
+            activity[name] = int(value)
+    return activity
+
+
 def sample(root, pid, initial):
     rows = descendants(pid) if pid else []
     host = memory()
@@ -38,6 +55,7 @@ def sample(root, pid, initial):
         processes=rows,
         rss=sum(p["rss_bytes"] for p in rows),
         load=os.getloadavg(),
+        activity=host_activity(),
     )
 
 
@@ -49,7 +67,7 @@ def check(row):
     require(len(row["processes"]) <= LIMITS["max_owned_processes"], "owned processes")
 
 
-def launch(directory, env, *, timeout=900, case="CAP-007", initial=None):
+def launch(directory, env, *, timeout=900, case="CAP-007", initial=None, output=None):
     directory = directory.resolve()
     require(
         not directory.is_relative_to(ROOT),
@@ -76,6 +94,8 @@ def launch(directory, env, *, timeout=900, case="CAP-007", initial=None):
             env={**os.environ, **env},
             cwd=ROOT,
             start_new_session=True,
+            stdout=output,
+            stderr=output,
         ) as process,
     ):
         end = time.monotonic() + timeout

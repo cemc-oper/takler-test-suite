@@ -13,6 +13,8 @@
 | `SCENARIO_ORVIX_BIN` | `EXE-002`、`EXE-003` | 必填；真实 orvix 的绝对可执行路径。`EXE-003` 要求文件名恰好为 `orvix` |
 | `SCENARIO_CAPACITY_CONFIG` | `CAP-001`–`003` | 默认 `assets/capacity.toml`；可指向另一份完整 TOML |
 | `SCENARIO_MONITOR_CONFIG` | `CAP-004` | 默认 `assets/monitoring.toml`；可指向另一份完整 TOML |
+| `SCENARIO_FULL_MONITOR` | `CAP-007` | 默认 `small`，可选 `large`、`burst`、`held` 或 M01–M24，见[监控矩阵](monitor-matrix.md) |
+| `SCENARIO_GO_MONITOR` | `CAP-007`、独立监控故障矩阵 | 配套 Go 监控探针的绝对可执行路径，正式批次核对构建提交与摘要 |
 | `SCENARIO_CHILD_TIMEOUT_SECONDS` | 共享作业模板的单次 child CLI 外部时限 | 默认 `6` 秒，正整数 |
 | `SCENARIO_JOB_TIMEOUT_SECONDS` | 共享 `Jobs` 设施的属性确认和作业退出等待 | 默认 `10` 秒，正整数 |
 | `SCENARIO_CLIENT_TIMEOUT_SECONDS` | 普通客户端子进程、就绪检查和收尾查询 | 默认 `8` 秒，正整数 |

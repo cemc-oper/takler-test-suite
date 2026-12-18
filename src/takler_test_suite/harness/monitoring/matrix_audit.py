@@ -105,6 +105,8 @@ def service(trace, processes, ready, end, results):
         active_s=duration,
         active_cpu_s=(end["cpu_ns"] - lo["cpu_ns"]) / 1e9,
         peak_rss=max(stop["rss_kib"] * 1024, max(p["rss_bytes"] for p in service)),
+        peak_fds=max(e["fds"] for e in service),
+        peak_threads=max(e["threads"] for e in service),
         monitor_samples=len(snapshots),
         max_observation_gap_ms=max(gaps, default=None),
         builders=peak,

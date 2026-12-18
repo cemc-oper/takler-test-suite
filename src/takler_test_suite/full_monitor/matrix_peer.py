@@ -23,7 +23,12 @@ from takler.server.grpc_transport import GrpcTransport
 from takler.server.http_transport import HttpTransport
 
 from ..harness.monitoring.evidence import require
+from ..paths import SOURCE_DIR
 from ..replay.clock import monotonic_ns
+from ..replay.environment import source_digest
+from ..replay.samples import load
+from ..schedule.plan import fingerprint
+from ..schedule.provenance import identity
 from ..schedule.peer import sample
 from .reference import save
 
@@ -200,6 +205,16 @@ class Trace:
     def install(self, scheduler, ready):
         self.scheduler = scheduler
         self.service = m = scheduler.query_service.monitors
+        # The EPS fixture has no schedule manifest. Capture the same backend
+        # and the exact EPS plan before launching any reader or traffic.
+        if "idle" in ready and self.cell["workload"] == "eps-reads":
+            ready.update(
+                identity=identity(sys.argv[3]),
+                mode="candidate" if scheduler._event_driven else "periodic",
+                interval=scheduler.interval_main_loop,
+                plan=fingerprint(load()[2]["eps-reads"]),
+            )
+        ready.update(monitor_source=source_digest(SOURCE_DIR), monitor_protocol=1)
         ready.update(
             http_port=self.listeners.web_port,
             session_id=m.query.session_id,
@@ -293,6 +308,7 @@ class Trace:
                 if len(response) < 4096:
                     doc = json.loads(response)
                     row["result"] = doc["op"]
+                    row["version"] = doc["version"]
                     if doc["op"] == "batch":
                         row.update(
                             monitor_id=doc["monitor_id"], batch_id=doc["batch_id"]

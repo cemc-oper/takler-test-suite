@@ -11,3 +11,4 @@
    monitor-admission
    monitor-compatibility
    monitor-faults
+   monitor-matrix

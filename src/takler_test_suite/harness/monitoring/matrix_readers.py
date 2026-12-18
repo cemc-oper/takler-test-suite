@@ -247,6 +247,8 @@ def readers(root, cell, ready, trace, driver, processes, *, recovered=False):
         result = dict(
             pid_samples=len(live),
             cpu_ticks=live[-1]["cpu_ticks"],
+            peak_fds=max(e["fds"] for e in live),
+            peak_threads=max(e["threads"] for e in live),
             peak_bytes=max(
                 closed["peak_kib"] * 1024, max(e["rss_bytes"] for e in live)
             ),

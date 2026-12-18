@@ -268,7 +268,7 @@ def test_reuse_requires_same_identity_and_same_full_projection():
                 batches=[dict(reused, **changes), base],
                 requests=[],
             ),
-            {1: [dict(start_ticks=1, rss_bytes=1)]},
+            {1: [dict(start_ticks=1, rss_bytes=1, fds=5, threads=2)]},
             dict(pid=1),
             dict(ns=9, cpu_ns=2),
             {"one": dict(release_ms=1), "two": dict(release_ms=1)},

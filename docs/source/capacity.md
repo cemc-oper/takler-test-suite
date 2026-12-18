@@ -152,3 +152,5 @@ SCENARIO_FULL_MONITOR=large uv run --locked python -B run.py --runs-dir "$root/l
 ```
 
 [并发试验记录](monitor-admission.md)给出旧历史失效时首读、确认、受理与继续追赶的逐轮结果。
+
+[正式监控矩阵](monitor-matrix.md)说明产品客户端的 96 窗预览、执行、独立复算、配对复测和脱敏导出。
