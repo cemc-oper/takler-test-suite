@@ -230,6 +230,8 @@ async def serve(sock, window, level, *, monitor=None):
                         result = dict(
                             ns=monotonic_ns(), **final_state(scheduler, nodes)
                         )
+            elif monitor is not None and request["kind"].startswith("monitor-"):
+                result = await monitor.handle(request)
             elif external is not None and loop is not None:
                 result = external.handle(request)
             else:

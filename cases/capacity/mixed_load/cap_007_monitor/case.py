@@ -12,12 +12,15 @@ from takler_test_suite.harness.runtime import EnvironmentBlocked
 
 def prepare(evidence, service):
     size = os.environ.get("SCENARIO_FULL_MONITOR", "small")
-    if size not in ("small", "large") or (service.client_kind, service.transport) != (
+    if size not in ("small", "large", "burst", "held") or (
+        service.client_kind,
+        service.transport,
+    ) != (
         "python",
         "grpc",
     ):
         raise EnvironmentBlocked(
-            "CAP-007 requires small or large, Python and loopback gRPC"
+            "CAP-007 requires small, large, burst or held, Python and loopback gRPC"
         )
     service.monitor_size = size
 

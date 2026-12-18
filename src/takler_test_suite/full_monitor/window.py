@@ -24,6 +24,11 @@ class Connection:
         self.process.stdin.write((json.dumps(dict(op=op, **fields)) + "\n").encode())
         await self.process.stdin.drain()
 
+    async def close(self):
+        if not self.log or self.log[-1]["kind"] != "closed":
+            await self.send("close")
+            await self.expect("closed")
+
     async def expect(self, *kinds):
         line = await asyncio.wait_for(self.process.stdout.readline(), 135)
         require(line, "reader exited, inspect reader.log")
@@ -63,8 +68,7 @@ async def independent(evidence, driver):
                 "reader isolation",
             )
             yield channel
-            await channel.send("close")
-            await channel.expect("closed")
+            await channel.close()
             require(await asyncio.wait_for(process.wait(), 60) == 0, "reader cleanup")
         finally:
             process.stdin.close()
@@ -93,6 +97,10 @@ async def change(driver, value):
 
 
 async def run(evidence, size):
+    if size in ("burst", "held"):
+        from .burst import run_burst
+
+        return await run_burst(evidence, size)
     window = {"small": "smoke", "large": "idle"}[size]
     async with session(
         evidence.directory,

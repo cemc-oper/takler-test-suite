@@ -150,3 +150,5 @@ root=$(mktemp -d)
 uv run --locked python -B run.py --runs-dir "$root/small" run CAP-007 --profile local
 SCENARIO_FULL_MONITOR=large uv run --locked python -B run.py --runs-dir "$root/large" run CAP-007 --profile local
 ```
+
+[并发试验记录](monitor-admission.md)给出旧历史失效时首读、确认、受理与继续追赶的逐轮结果。

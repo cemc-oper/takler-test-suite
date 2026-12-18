@@ -58,6 +58,9 @@ class Reader:
             "bad protocol",
         )
         require(result["op"] in reply, "unexpected reply to " + op)
+        if result["op"] == "error":
+            require(set(result) == {"version", "op", "code"}, "invalid error")
+            return result
         for key in ("monitor_id", "session_id", "selection_hash", "batch_id"):
             if key in fields:
                 require(result.get(key) == fields[key], "mismatched " + key)

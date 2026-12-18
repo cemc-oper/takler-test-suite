@@ -4,16 +4,35 @@
 
 使用 Linux、配套的 Takler 原生绑定、Python 和回环 gRPC。默认 small 使用 12 叶树。显式设置 `SCENARIO_FULL_MONITOR=large` 选用 106,300 叶树，需要数 GiB 内存和仓库外私有运行目录。
 
+另有两个并发选项，`burst` 为自然传输，`held` 在第二页后只阻塞读者，等待旧摘要跨过 1,024 批。二者都在大树上开启真实调度。以下命令按顺序预览、执行和离线复核，每种模式各 1 次预热、3 次正式。执行目录必须是仓库外的新目录，预留至少 20 GiB 磁盘和 4 GiB 可用内存，另加运行开销。
+
+```bash
+umask 077
+root=$(mktemp -d)
+uv run --locked python -B -m takler_test_suite.full_monitor.admission
+uv run --locked python -B -m takler_test_suite.full_monitor.admission --execute --runs-dir "$root/admission"
+uv run --locked python -B -m takler_test_suite.full_monitor.admission --verify --runs-dir "$root/admission"
+uv run --locked python -B -m takler_test_suite.full_monitor.boundaries
+```
+
 ## 场景步骤
 
 1. 启动独立服务和最小协议读者，选择根路径的全部深度和六组公开字段。服务在打开时记录不可变的版本 V 和检查依据。
 2. 读者依次验证页号、字节、摘要、父子顺序及身份。确认 V 后单独上报一次背景 Meter，固定 W，安装增量并确认。再次拉取应无变化。
 3. 关闭读者与服务。在计时外按固定的 V、W 分别遍历完整快照，逐项核对两份实际安装内容。核对不复用读者增量合并。
 
+并发组选用 CAP-006 的 512 快组，首个有效页到达后才触发两个 Event。保留 3 个小 Flow 的 Shell 和 1 个普通任务，由独立受理端生成 516 份收据和 1,032 条上报。背景 Meter 不参与任何就绪条件，以首次 Event 的计划时刻为零点，每 100 ms 上报一次不同值，共 600 次。读者在写入持续时安装 V、W、X，并在末次写入后确认排空版本。关闭读者后再停服，停机状态不属于测量范围。
+
+边界组独立核对单路径写 1,024、1,025 批以及单个事务修改 2,048、2,049 条路径。单独降低停滞读者的键数、字节或剩余租期，检查资源释放、正常重建和另一位读者继续接收新值。
+
 ## 关键证据
 
 `reader.json`、`wire-samples.json` 保存读者进程、时刻、响应大小和批次证明。`reference.json`、`installed.json` 对应两侧逐行文件。差异报告指向路径和字段组，不输出字段值。检查 `meters.json` 和 `replay-cleanup.json` 可核实写入和清理。
 
+并发组额外保留 `history.json`、`published.json`、`matched.json` 及 CAP-006 收据、命令、时间线。批次私有根目录保留 `plan.json` 和逐轮 `summary.json`。每轮 `resources.jsonl` 每秒采集进程和主机余量。离线复核会重新读取实际安装与参考文件、回放投放和受理记录、核对退出、边界和资源限制。
+
 ## 排查与限制
 
-运行目录含会话标识和逐项公开值，只用于本机复核。进程退出时检查同目录的 `reader.log`、`replay-server.log`。上述选项只验证协议和同版本比较，不代表并发和时延验收。
+运行目录含会话标识和逐项公开值，只用于本机复核。进程退出时检查同目录的 `reader.log`、`replay-server.log`。小树和静态大树只验证协议与同版本比较。并发组选用最小协议读者，不能代表产品客户端的时延。受控屏障的耗时单列。
+
+复核并只导出计数、版本号、资源用量及相对耗时可执行 `uv run --locked python -B -m takler_test_suite.harness.monitoring.admission_report --runs-dir "$root/admission" --output "$root/admission.csv"`。输出文件应尚不存在。该命令另核对原生生效记录，避免把 RPC 结束时刻当作写入时刻。

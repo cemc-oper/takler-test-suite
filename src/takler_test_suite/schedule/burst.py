@@ -7,7 +7,7 @@ from .provenance import Boundary
 from ..replay.driver import Operation
 
 
-async def play_burst(evidence, driver, plan, measure):
+async def play_burst(evidence, driver, plan, measure, *, background=None):
     ready = driver.ready
     spec = plan["burst"]
     size = spec["size"]
@@ -98,6 +98,8 @@ async def play_burst(evidence, driver, plan, measure):
     try:
         start = await boundary.record("start", measure=measure)
         async with asyncio.TaskGroup() as group:
+            if background is not None:
+                group.create_task(background(start["ns"] + spec["gate_ns"]))
             listener = group.create_task(listen(group))
             workers = [group.create_task(report()) for _ in range(spec["report_lanes"])]
             async with asyncio.timeout(spec["barrier_seconds"]):

@@ -8,3 +8,4 @@
    configuration
    reports
    schedule-results
+   monitor-admission
