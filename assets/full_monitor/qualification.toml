@@ -1,0 +1,81 @@
+seed = 20261216
+leaves = 106300
+ancestors = 6342
+virtual_roots = 1
+groups = ["summary", "definition", "parameters", "runtime", "artifacts", "service"]
+scope = "/"
+clock = "CLOCK_MONOTONIC_RAW"
+trial_order = [0, 1, 2, 3]
+cold_lead_ms = 1000
+logging = "INFO"
+watchdog_seconds = 10
+tls = false
+monitor_identity = "operator"
+reader_connections = 1
+readers_per_identity = 2
+matrix_sha256 = "cb20e8531edfa056b8ff26054d3346541967247246664513e55211d29f2d1ad4"
+workflow_sha256 = "94db11489b2c2907669444d722276b79815f5220eb15e2af7aaaaad76732579a"
+samples_sha256 = "ee8823be28082f71e3ae85b63828d2a2acd74aa01d57d95cc887b12695ca0cd9"
+
+[baseline]
+takler = "f6a610a6ec0d129956ee1c857754c3a704087514"
+go = "c8e2a25bfc8c2f21c4315092273328ef51bb242e"
+suite = "20d647dae173161d8052e79894281caa008a7578"
+native = "1e9e5d9c62d48d32151c2b909f3ea441765fb05faccce7e705139d412759d5f3"
+api = 8
+
+[plans]
+chain = "c54482c0ef2e3bedac801d9aa3be4800a7123dcd3bf20352e108f44530ce7870"
+mixed = "c40fa6136d1d0963e1ab525f4f2bace37d350821b9838f2950d2d19d62fcbdb8"
+faults = "b91ff86ef1fd65f023478629d80eccce2b3881b94e8ebb6256283887e9637095"
+burst-512-fast = "b42273d9a63a95200fa3f22c6729a83225ef2582023b71a0c87e2db3d710eb0b"
+burst-512-slow = "ccfed87557262340a15e6b163291bd1c34d6341f1580627d797c5605b78c52bb"
+burst-1681-fast = "b59c2cf8b480ed1e48813386bd809f402d9dd7424570f6c14a49a334c7a8d6c1"
+burst-1681-slow = "bf78e8fb41e65b007602486514455f11ce9114753515e707025a8d873400b055"
+eps-reads = "3da2f5a9843ce975b167204674bba3ce937ad4f25e2c6a769a46214bc282567e"
+
+[resources]
+sample_seconds = 1
+min_available_bytes = 4294967296
+min_disk_free_bytes = 21474836480
+max_swap_growth_bytes = 1073741824
+max_rss_bytes = 8589934592
+max_reader_bytes = 1610612736
+page_bytes = 262144
+page_nodes = 2048
+chunk_bytes = 65536
+field_bytes = 16777216
+batch_bytes = 536870912
+assembled_bytes = 671088640
+sessions = 4
+builders = 2
+queued_builders = 2
+pending_keys = 16384
+pending_bytes = 16777216
+all_pending_bytes = 67108864
+retained_bytes = 1610612736
+pending_commands = 128
+running_commands = 16
+shell_waiters = 256
+
+[seconds]
+lease = 120
+unconfirmed = 120
+request = 15
+poll = 0.25
+first = 30
+first_four = 45
+catch_up = 5
+steady_p95 = 1
+steady_p99 = 2
+steady_max = 5
+draw = 2
+release = 5
+drain = 30
+end = 120
+fault = 180
+recovery = 300
+cleanup = 30
+authorization_p95 = 1
+write_p95 = 0.5
+rpc_p99 = 1
