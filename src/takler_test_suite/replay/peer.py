@@ -79,7 +79,7 @@ async def save(scheduler, writer, seq):
     await writer.drain()
 
 
-async def serve(sock, window, level):
+async def serve(sock, window, level, *, monitor=None):
     configure(level=level)
     reader, writer = await asyncio.open_connection(sock=sock)
     _, shape, plans = load()
@@ -90,8 +90,14 @@ async def serve(sock, window, level):
     else:
         plan = plans[window]
     tree = build(shape, plan)
+    if monitor is not None:
+        monitor.prepare(tree.bunch, tree.idle)
     scheduler = Scheduler(tree.bunch)
-    transport = GrpcTransport(scheduler, host="127.0.0.1", port=0)
+    transport = (
+        monitor.transport(scheduler)
+        if monitor is not None
+        else GrpcTransport(scheduler, host="127.0.0.1", port=0)
+    )
     try:
         await transport.start()
         ready = dict(
@@ -102,6 +108,8 @@ async def serve(sock, window, level):
             paths=[a.node_path for a in tree.actors],
             idle=tree.idle.node_path,
         )
+        if monitor is not None:
+            monitor.install(scheduler, ready)
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         # EOF also stops the peer if the driver disappears.
@@ -112,7 +120,10 @@ async def serve(sock, window, level):
                     tasks.create_task(save(scheduler, writer, request["seq"]))
                     continue
                 try:
-                    result = await fixture(scheduler, tree, request)
+                    if monitor is not None and request["kind"].startswith("monitor-"):
+                        result = await monitor.handle(request)
+                    else:
+                        result = await fixture(scheduler, tree, request)
                 except ValueError as error:
                     result = {"error": str(error)}
                 writer.write(json.dumps([request["seq"], result]).encode() + b"\n")
@@ -124,6 +135,8 @@ async def serve(sock, window, level):
         scheduler.query_service.close()
         writer.close()
         await writer.wait_closed()
+        if monitor is not None:
+            await asyncio.to_thread(monitor.save)
 
 
 if __name__ == "__main__":

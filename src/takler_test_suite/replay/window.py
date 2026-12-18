@@ -34,7 +34,7 @@ def interference(window, variant):
 
 
 async def run_window(
-    evidence, window, plan, *, fault=None, variant="base", level="INFO"
+    evidence, window, plan, *, fault=None, variant="base", level="INFO", observer=None
 ):
 
     if fault and window != "smoke":
@@ -42,9 +42,10 @@ async def run_window(
     controls = interference(window, variant)
     steps = operations(plan) + read_operations(plan)
     saving = variant == "checkpoint"
-    async with session(
-        evidence.directory, window, level, shutdown=135 if saving else 10
-    ) as driver:
+    options = (
+        observer.session_options if observer else dict(shutdown=135 if saving else 10)
+    )
+    async with session(evidence.directory, window, level, **options) as driver:
         async with asyncio.timeout(90):
             retired = await retire_attempt(driver) if fault == "stale" else None
             prepared = await driver.prepare(plan)
@@ -61,10 +62,15 @@ async def run_window(
                 fault=fault,
             ),
         )
+        if observer:
+            await observer.prepare(driver)
+            await observer.before_start()
         async with monitor(
             evidence.directory, driver.ready["port"], window in ("post-flash", "smoke")
         ) as process:
             zero = monotonic() + 0.2
+            if observer:
+                observer.start(round(zero * 1e9))
             ledger = Ledger(steps + controls, zero)
             evidence.record(
                 "replay",
@@ -132,6 +138,8 @@ async def run_window(
                 stop.set()
                 evidence.write_json("operations.json", ledger.export())
                 await asyncio.wait_for(sampling, 5)
+        if observer:
+            await observer.finish()
         results = audit_operations(plan, ledger, driver.ready["paths"], driver.attempts)
         results["timing"] = timing
         results["uncovered"] = {"label": plan["labels"]}

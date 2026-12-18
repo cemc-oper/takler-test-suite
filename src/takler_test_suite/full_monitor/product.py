@@ -14,7 +14,16 @@ from ..replay.clock import monotonic_ns
 
 class Reader:
     def __init__(
-        self, directory, port, transport, env, *, go=None, scope="/", capture="all"
+        self,
+        directory,
+        port,
+        transport,
+        env,
+        *,
+        go=None,
+        scope="/",
+        capture="all",
+        armed=False,
     ):
         self.directory = Path(directory)
         self.directory.mkdir(mode=0o700)
@@ -47,6 +56,8 @@ class Reader:
             "--capture",
             capture,
         ]
+        if armed:
+            argv += ["--armed"]
         with (self.directory / "reader.log").open("xb") as log:
             self.process = subprocess.Popen(
                 argv,

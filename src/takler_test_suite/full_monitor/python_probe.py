@@ -11,6 +11,7 @@ from takler.client import TaklerServiceClient
 from takler.exceptions import TaklerError
 
 from ..replay.clock import monotonic_ns
+from ..harness.runtime import wait_for
 
 
 class Recorder:
@@ -117,11 +118,20 @@ def main():
     parser.add_argument("--scope", default="/")
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--capture", default="")
+    parser.add_argument("--armed", action="store_true")
     args = parser.parse_args()
     client = TaklerServiceClient(
         args.host, args.port, transport_name=args.transport, retry_window=0
     )
     recorder = Recorder(sys.stdout, args.directory, args.capture)
+    if args.armed:
+        recorder.emit("mounted")
+        wait_for(
+            "reader start",
+            (args.directory / "start").exists,
+            timeout=60,
+            interval=0.001,
+        )
     recorder.emit("open")
     reader = client.open_monitor(scope_path=args.scope, on_update=recorder.update)
     try:

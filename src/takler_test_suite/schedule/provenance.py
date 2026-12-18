@@ -36,13 +36,18 @@ def stamp():
 class Boundary:
     def __init__(self, driver, evidence):
         self.request = driver.fixtures.request
+        self.monitor = getattr(driver, "monitor", None)
         self.evidence = evidence
         self.times = {}
 
     async def record(self, name, **fields):
+        if self.monitor and name == "start":
+            await self.monitor.before_start()
         before = stamp()
         reply = await self.request(name, None, **fields)
         after = stamp()
         self.times[name] = dict(before=before, after=after)
         self.evidence.write_json("boundaries.json", self.times)
+        if self.monitor and name == "start":
+            self.monitor.start(reply["ns"])
         return reply

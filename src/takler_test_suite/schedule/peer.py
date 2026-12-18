@@ -138,7 +138,11 @@ async def serve(sock, window, level, *, monitor=None):
             raise RuntimeError("source preparation")
         task.init("fixture")
     scheduler.version_store.pin()
-    transport = GrpcTransport(scheduler, host="127.0.0.1", port=0)
+    transport = (
+        monitor.transport(scheduler)
+        if hasattr(monitor, "transport")
+        else GrpcTransport(scheduler, host="127.0.0.1", port=0)
+    )
     loop = observer = None
     try:
         await transport.start()

@@ -40,3 +40,23 @@ uv run --locked python -B -m takler_test_suite.full_monitor.boundaries
 ## 产品客户端和终端故障
 
 [独立故障矩阵](../../../../docs/source/monitor-faults.md)使用 Python、Go 和 tmux 真实终端。包含 46 个本地窗口和单独的离线复核命令。CAP-004 仍使用 v1 判断，两个结果分别记录。
+
+## 监控开关对照
+
+单窗调试可用冻结清单中的编号。以下命令在仓库外建立新的私有子目录，由独立进程监视资源。不要把单次试跑混入正式批次。
+
+```bash
+umask 077
+export trial_root=$(mktemp -d)
+uv run --locked python -B - <<'PY'
+import os
+from pathlib import Path
+from takler_test_suite.full_monitor.guard import launch
+
+raise SystemExit(launch(Path(os.environ["trial_root"]) / "M04", {"SCENARIO_FULL_MONITOR": "M04"}))
+PY
+```
+
+M01–M14 在同一版服务上复用 CAP-006 的短链、混合输入与快慢突发，以及 CAP-005 的 EPS 读写。奇数编号保留服务发布时钟和参考抽样，关闭监控会话。偶数编号增加独立的 Python gRPC 读者。稳定读者先建立完整视图，冷读者按首项计划时间提前 1 秒开始，投放不等待首读。只有监控走新端点的身份校验，原有回环写入通道按原方式运行。
+
+`matrix.json` 与 `plan.json` 记录配置和原始计划。核对 `monitor-driver.json` 中的开始、抽样、结束和补充标记，结合 `monitor-service.json` 中的公开变化、请求、批次和资源记录，对照各独立读者的 `events.jsonl`。60 秒窗口在第 20、40 秒取样，突发窗口保留基线后的第一个增量。工作负载结束后单独改变无关叶的暂停状态，核实下一批仍可应用。完整参考文件在计量结束后从保留的相同版本生成，所有文件仅供本地核查。
