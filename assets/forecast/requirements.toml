@@ -1,0 +1,60 @@
+# Independent business expectations for the two definition builders.
+root = "/forecast"
+parameter = "PRODUCT"
+product = "forecast"
+limit = "workers"
+capacity = 2
+event = "ready"
+meter = "step"
+progress = [20, 80]
+left = [2, 3, 5]
+right = [7, 11, 13]
+result = "left=10\nright=31\ntotal=41\n"
+definitions = ["python", "takflow"]
+child_routes = ["python/grpc", "go/http"]
+
+[[steps]]
+path = "/forecast/prepare"
+requires = []
+tokens = 0
+
+[[steps]]
+path = "/forecast/branches/left"
+requires = ["prepare"]
+tokens = 1
+
+[[steps]]
+path = "/forecast/branches/right"
+requires = ["prepare"]
+tokens = 1
+
+[[steps]]
+path = "/forecast/merge"
+requires = ["left", "right"]
+tokens = 0
+
+[controls]
+prepare = ["event:ready", "meter:20", "meter:80", "success"]
+parallel = ["left:active", "right:active"]
+before_release_right = ["left:complete", "right:active", "merge:queued"]
+right_held_seconds = 2
+normal_seconds = 120
+workflow_seconds = 300
+
+[scenarios.success]
+first = "success"
+final = "success"
+right_exit = 0
+merge_runs = 1
+
+[scenarios.right_exit_7]
+first = "failed"
+final = "failed"
+right_exit = 7
+merge_runs = 0
+
+[scenarios.right_held]
+first = "timeout"
+final = "success"
+right_exit = 0
+merge_runs = 1
