@@ -4,12 +4,16 @@ import asyncio
 from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
+import os
+from pathlib import Path
 import secrets
+import shutil
 import subprocess
 
 from ..harness.monitoring.evidence import require
 from ..harness.monitoring.process import reader_environment
 from ..harness.monitoring.qualification import CONFIG, monitoring
+from ..harness.runtime import EnvironmentBlocked
 from ..replay.clock import monotonic_ns, sleep_until
 from ..replay.driver import session
 from ..replay.environment import sample_resources
@@ -19,10 +23,11 @@ from ..replay.window import run_window
 from ..schedule.audit import audit
 from ..schedule.plan import fingerprint, inputs
 from ..schedule.window import play
+from .matrix_terminal import MatrixTerminal
 from .product import Reader
 from .view import position
 
-CELLS = tuple(f"M{i:02d}" for i in range(1, 15))
+CELLS = tuple(f"M{i:02d}" for i in range(1, 25))
 MIDDLE = (20, 40)
 
 
@@ -35,15 +40,33 @@ def load_cell(name):
     return cell, plan
 
 
-def check_ready(reader, target):
+def prerequisites(cell):
+    if cell["go"]:
+        value = os.environ.get("SCENARIO_GO_MONITOR")
+        if not value or not Path(value).is_file() or not os.access(value, os.X_OK):
+            raise EnvironmentBlocked(
+                "SCENARIO_GO_MONITOR must select an executable Go monitor probe"
+            )
+    if cell["tui"] and not shutil.which("tmux"):
+        raise EnvironmentBlocked("tmux required for the live Textual monitor")
+
+
+def matches(row, target, *, exact):
+    actual = list(position(row["position"]))
+    if exact:
+        return actual == target
+    return all(a >= b for a, b in zip(actual, target, strict=True))
+
+
+def check_ready(reader, target, *, exact):
     def covered(row):
         return row.get("state") in ("failed", "denied", "unsupported") or (
             row.get("state") == "current"
             and row.get("index")
-            and list(position(row["position"])) == target
+            and matches(row, target, exact=exact)
         )
 
-    event = reader.wait(covered, timeout=120)
+    event = reader.wait(covered, timeout=120 if exact else 15)
     require(event["state"] == "current", "reader stopped before covering target")
     return event
 
@@ -108,20 +131,84 @@ class Observation:
             self.log["ready"] = monotonic_ns()
 
     async def launch(self):
-        name = "python-1"
-        r = Reader(
-            self.root / name,
-            self.driver.ready["port"],
-            self.cell["transport"],
-            reader_environment(self.keys[0]),
-            capture="1,2" if "burst" in self.plan else "1",
-            armed=True,
+        transport = self.cell["transport"]
+        port = self.driver.ready["http_port" if transport == "http" else "port"]
+        capture = "1,2" if "burst" in self.plan else "1"
+        for kind in ("python", "go", "tui"):
+            for index in range(1, self.cell[kind] + 1):
+                name = f"{kind}-{index}"
+                owner = len(self.readers) // CONFIG["readers_per_identity"]
+                args = (
+                    self.root / name,
+                    port,
+                    transport,
+                    reader_environment(self.keys[owner]),
+                )
+                options = dict(armed=True, capture=capture)
+                if kind == "tui":
+                    r = await asyncio.to_thread(MatrixTerminal, *args, **options)
+                    pid = r.pid
+                else:
+                    if kind == "go":
+                        options["go"] = Path(os.environ["SCENARIO_GO_MONITOR"]).resolve(
+                            strict=True
+                        )
+                    if self.cell["id"] == "M22" and name == "python-2":
+                        options["cancel"] = True
+                    r = Reader(*args, **options)
+                    pid = r.process.pid
+                self.readers[name] = r
+                self.log["processes"][name] = dict(
+                    pid=pid, launcher=r.process.pid, launch=r.launched, owner=owner
+                )
+        await asyncio.gather(
+            *(
+                asyncio.to_thread(r.wait, lambda row: row["event"] == "mounted")
+                for r in self.readers.values()
+            )
         )
-        self.readers[name] = r
-        self.log["processes"][name] = dict(
-            pid=r.process.pid, launch=r.launched, owner=0
+
+    async def cancel_slow(self):
+        name = "python-2"
+        r = self.readers[name]
+        event = await asyncio.to_thread(
+            r.wait, lambda row: row["event"] == "barrier", timeout=50
         )
-        await asyncio.to_thread(r.wait, lambda row: row["event"] == "mounted")
+        identity = event["monitor_id"]
+        require(event["stale"] and event["pages"] == 1, "slow reader installed early")
+        async with asyncio.timeout(5):
+            while not (hold := await self.request("slow")).get("begin"):
+                await asyncio.sleep(0.01)
+        require(
+            hold["monitor_id"] == identity and hold["begin"] >= event["ns"],
+            "wrong reader stalled",
+        )
+        await sleep_until((hold["begin"] + 2_000_000_000) / 1e9)
+        before = await self.request("slow")
+        require(
+            before["active"]
+            and before["readers"] == 4
+            and before["ns"] - before["begin"] >= 2_000_000_000,
+            "second page not in flight",
+        )
+        self.readers.pop(name)
+        closed = await asyncio.to_thread(r.close)
+        self.log["processes"][name]["close"] = closed
+        async with asyncio.timeout(5):
+            while True:
+                after = await self.request("slow")
+                if (
+                    after.get("cancelled")
+                    and not after["active"]
+                    and after["readers"] == 3
+                    and after["released"]
+                ):
+                    break
+                await asyncio.sleep(0.01)
+        require(
+            not any(row.get("index") for row in r.events), "partial reader published"
+        )
+        self.log["cancel"] = dict(name=name, barrier=event, before=before, after=after)
 
     @staticmethod
     def preheated(reader):
@@ -147,20 +234,44 @@ class Observation:
 
     def start(self, zero):
         self.log["zero"] = zero
-        if self.plan["seconds"] == 60:
+        if self.cell["id"] == "M22":
+            self.cancel = asyncio.create_task(self.cancel_slow())
+            self.jobs.append(self.cancel)
+        if "tui-1" in self.readers:
+            self.log["terminal"] = {}
+            self.jobs.append(
+                asyncio.create_task(
+                    self.readers["tui-1"].observe_target(
+                        self.log["terminal"], self.driver.ready, self.plan, zero
+                    )
+                )
+            )
+        if self.plan["seconds"] == 60 and "fault" not in self.plan:
             self.jobs.append(asyncio.create_task(self.middle(zero)))
 
     async def middle(self, zero):
+        if self.cell["id"] == "M22":
+            await self.cancel
+        # A late first reader must be recorded as late. Never ask it to dump
+        # a partially installed tree, or delay the independent traffic clock.
+        await asyncio.gather(
+            *(
+                asyncio.to_thread(
+                    r.wait, lambda row: row.get("state") == "current", timeout=50
+                )
+                for r in self.readers.values()
+            )
+        )
         for second in MIDDLE:
             await sleep_until(zero / 1e9 + second)
             await self.snapshot(f"t{second}")
 
-    async def snapshot(self, label, target=None):
+    async def snapshot(self, label, target=None, *, exact=True):
         entries = list(self.readers.items())
 
         def record(reader):
             if target:
-                check_ready(reader, target)
+                check_ready(reader, target, exact=exact)
             row = reader.command("dump", timeout=10)
             require(
                 not row["stale"]
@@ -169,8 +280,8 @@ class Observation:
             )
             if target:
                 require(
-                    list(position(row["position"])) == target,
-                    "snapshot passed expected version",
+                    matches(row, target, exact=exact),
+                    "snapshot missed expected version",
                 )
             return row
 
@@ -201,6 +312,13 @@ class Observation:
             if isinstance(result, BaseException):
                 raise result
             self.log["processes"][name]["close"] = result
+
+    async def boundary(self, label):
+        fixed = await self.request("boundary", label="start-" + label)
+        # Pending acknowledgements and observations may advance while a
+        # shell command is still running. Keep the first available covering
+        # installation and compare its own exact pin, never a newer root.
+        await self.snapshot(label, fixed["target"], exact=False)
 
     async def finish(self):
         await asyncio.gather(*self.jobs)
@@ -237,8 +355,17 @@ async def scheduling(observer):
         finally:
             stop.set()
             await sampler
+    if "fault" in plan:
+        from ..schedule.recovery import restart
+
+        await asyncio.to_thread(
+            restart, evidence.directory, plan["fault"]["recovery_seconds"], monitor=True
+        )
     latency = audit(evidence)
-    return dict(authorized=latency["n"], latency_ms=latency)
+    authorized = read(evidence.directory / "service.json")["counts"].get(
+        "authorized", 0
+    )
+    return dict(authorized=authorized, latency_ms=latency)
 
 
 def read(path):
@@ -253,7 +380,7 @@ def digest(path):
         return h.hexdigest()
 
 
-def validate(root):
+def validate_files(root):
     trace = read(root / "monitor-service.json")
     report = read(root / "monitor-driver.json")
     refs = read(root / "reference.json")
@@ -275,6 +402,17 @@ def validate(root):
     for sample in trace["samples"]:
         ref = refs[sample["ref"]]
         require(ref["target"] == sample["target"], "wrong reference version")
+        if (
+            sample["monitor_id"]
+            == report.get("cancel", {}).get("barrier", {}).get("monitor_id")
+            and sample["monitor_id"]
+        ):
+            require(
+                sample["label"] == "V"
+                and not any(k[0] == sample["monitor_id"] for k in observations),
+                "cancelled reader installed",
+            )
+            continue
         if sample["monitor_id"]:
             key = sample["monitor_id"], tuple(sample["target"])
             require(
@@ -282,6 +420,17 @@ def validate(root):
                 "installation differs from pinned root",
             )
             checked += 1
+    return dict(
+        readers=len(report["processes"]),
+        compared=checked,
+        pins=len(refs),
+        published=len(trace["published"]),
+        batches=len(trace["batches"]),
+    )
+
+
+def validate(root):
+    stats = validate_files(root)
     ready = read(root / "ready.json")
     cleanup = read(root / "replay-cleanup.json")
     require(
@@ -293,17 +442,30 @@ def validate(root):
         ),
         "unclean service exit",
     )
-    return dict(
-        readers=len(report["processes"]),
-        compared=checked,
-        pins=len(refs),
-        published=len(trace["published"]),
-        batches=len(trace["batches"]),
-    )
+    if read(root / "matrix.json")["workload"] == "faults":
+        directory = root / "recovered-monitor"
+        recovery = read(directory / "monitor-driver.json")
+        pilot = validate_files(directory)
+        require(
+            recovery["pid"] == read(root / "recovered.json")["pid"]
+            and recovery["ready"]["session_id"] != ready["session_id"]
+            and recovery["ports_free"]
+            and not recovery["closed"]["readers"]
+            and not recovery["closed"]["retained"]
+            and pilot["compared"] == stats["readers"]
+            and pilot["pins"] == 1,
+            "recovery not observed",
+        )
+        with (directory / "reference-0.ndjson").open("rb") as stream:
+            context = json.loads(stream.readline())
+        require(context[-1] == "recovery_halt", "new service did not stay halted")
+        stats["recovered"] = pilot
+    return stats
 
 
 async def run(evidence, name):
     cell, plan = load_cell(name)
+    prerequisites(cell)
     evidence.write_json("matrix.json", cell)
     evidence.write_json("plan.json", plan)
     observer = Observation(evidence, cell, plan)

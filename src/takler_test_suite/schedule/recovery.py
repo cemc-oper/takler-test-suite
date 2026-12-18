@@ -18,10 +18,16 @@ from ..replay.clock import monotonic_ns
 from .peer import final_state
 
 
-def restart(directory, timeout):
+def restart(directory, timeout, *, monitor=False):
     with (directory / "recovery.log").open("w") as log:
         subprocess.run(
-            [sys.executable, "-B", "-m", "takler_test_suite.schedule.recovery"],
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "takler_test_suite.schedule.recovery",
+                *(["--monitor"] if monitor else []),
+            ],
             check=True,
             cwd=directory,
             timeout=timeout,
@@ -36,7 +42,7 @@ def restart(directory, timeout):
         )
 
 
-async def recover():
+async def recover(*, monitor=False):
     start = monotonic_ns()
     checkpoint = Path("fault.check")
     ready = json.loads(Path("ready.json").read_text())
@@ -76,6 +82,10 @@ async def recover():
         loop = asyncio.create_task(scheduler.run())
         try:
             await asyncio.sleep(0.25)
+            if monitor:
+                from ..full_monitor.matrix_recovery import inspect_paused
+
+                await inspect_paused(scheduler, ready)
             final = final_state(scheduler, nodes)
         finally:
             await scheduler.stop()
@@ -99,4 +109,4 @@ async def recover():
 
 
 if __name__ == "__main__":
-    asyncio.run(recover())
+    asyncio.run(recover(monitor="--monitor" in sys.argv))

@@ -136,18 +136,31 @@ class Terminal:
             self.keys("q")
 
             def stopped():
-                return (
-                    self._run(
-                        "display-message",
-                        "-p",
-                        "-t",
-                        "live",
-                        "#{pane_dead}:#{pane_dead_status}",
-                    ).strip()
-                    == "1:0"
+                result = self._run(
+                    "display-message",
+                    "-p",
+                    "-t",
+                    "live",
+                    "#{pane_dead}:#{pane_dead_status}:#{pane_dead_signal}",
+                ).strip()
+                dead, status, signal = result.split(":")
+                if dead != "1" or not (status or signal):
+                    return False
+                exit_row = dict(
+                    ns=monotonic_ns(), pid=self.pid, status=status, signal=signal
                 )
+                (self.directory / "exit.json").write_text(json.dumps(exit_row))
+                return exit_row
 
-            wait_for("TUI exit", stopped, timeout=8, interval=0.03)
+            try:
+                row = wait_for("TUI exit", stopped, timeout=8, interval=0.03)
+                require(
+                    row["status"] == "0" and row["signal"] in ("", "0"),
+                    "terminal process failed",
+                )
+            except Exception:
+                (self.directory / "last-screen.txt").write_text(self.screen()[1])
+                raise
             events = self.rows()
             require(
                 events and events[-1]["event"] == "closed" and events[-1]["ok"],

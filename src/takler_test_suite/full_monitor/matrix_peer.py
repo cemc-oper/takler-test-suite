@@ -6,11 +6,12 @@ import json
 from pathlib import Path
 import socket
 import sys
+from time import thread_time_ns
 
 from takler.core import Task
 from takler.protocol import monitor_v1 as wire
 from takler.serialization.builder import walk
-from takler.server import monitor
+from takler.server import monitor, monitor_codec
 from takler.server.auth import (
     AuthGate,
     AuthInterceptor,
@@ -81,6 +82,7 @@ class Trace:
         self.serials = {}
         self.owners = {}
         self.controls = {}
+        self.slow = {}
 
     def prepare(self, bunch, idle=None):
         self.marker = idle or next(
@@ -175,6 +177,15 @@ class Trace:
             owner=self.owners.setdefault(reader.owner, len(self.owners)),
             pin_bytes=transfer.version.retained_bytes,
             fact_bytes=transfer.evidence.size,
+            shared_pin=any(
+                other is not reader
+                and other.current is not None
+                and other.current.version is transfer.version
+                and other.current.evidence is transfer.evidence
+                for other in self.service.readers.values()
+            ),
+            page_rows=[],
+            as_of=result.as_of,
         )
         self.batches.append(row)
         self.by_batch[result.batch_id] = row
@@ -201,6 +212,20 @@ class Trace:
         publish, finish = m.publish, m.finish
         real_open, real_poll, real_page = m.open, m.poll, m.page
         self.dispatch = monitor.dispatch
+        self.build = monitor_codec.build
+
+        def build(transfer, selection, **opts):
+            # Timestamp the worker, not just the coroutine that submitted it.
+            # Shared immutable pins may still require separate encodings.
+            row = self.by_batch[transfer.header.batch_id]
+            row["build_start"] = monotonic_ns()
+            start_cpu = thread_time_ns()
+            try:
+                return self.build(transfer, selection, **opts)
+            finally:
+                row.update(
+                    build_end=monotonic_ns(), worker_cpu=thread_time_ns() - start_cpu
+                )
 
         def observe(version, hints):
             started = monotonic_ns()
@@ -219,6 +244,7 @@ class Trace:
             reply = await real_page(request)
             if isinstance(reply, wire.Data):
                 row = self.by_batch[request.batch_id]
+                row["page_rows"].append([reply.index, reply.count, bool(reply.proof)])
                 if reply.index == 0:
                     transfer = m.readers[request.monitor_id].current
                     row.update(
@@ -226,7 +252,26 @@ class Trace:
                         pages=len(transfer.data.pages),
                         proof=transfer.data.proof.model_dump(),
                         reserved=transfer.reserved,
+                        reused_from=getattr(transfer, "reused_from", None),
                     )
+                if reply.index == 1 and self.cell["id"] == "M22":
+                    token = Path("python-2/hold")
+                    if token.exists() and token.read_text() == request.monitor_id:
+                        require(not self.slow, "repeated cancellation page")
+                        self.slow.update(
+                            monitor_id=request.monitor_id,
+                            batch_id=request.batch_id,
+                            page=reply.index,
+                            begin=monotonic_ns(),
+                            active=True,
+                        )
+                        try:
+                            await asyncio.Event().wait()
+                        except asyncio.CancelledError:
+                            self.slow["cancelled"] = monotonic_ns()
+                            raise
+                        finally:
+                            self.slow["active"] = False
                 if reply.proof:
                     row["last_ready"] = monotonic_ns()
             return reply
@@ -257,9 +302,18 @@ class Trace:
                             proof=request["proof"],
                             position=point_from_json(doc["position"]),
                         )
+                    if doc["op"] == "closed":
+                        identity = request["monitor_id"]
+                        row["released"] = (
+                            identity not in m.readers
+                            and identity not in m.requests.values()
+                        )
                     if doc["op"] == "error":
                         row["code"] = doc["code"]
                 return response
+            except asyncio.CancelledError:
+                row["result"] = "cancelled"
+                raise
             finally:
                 row.setdefault("end", monotonic_ns())
                 self.requests.append(row)
@@ -270,26 +324,30 @@ class Trace:
         m.poll = lambda request: self.capture(real_poll(request))
         m.page = page
         monitor.dispatch = observed
+        monitor_codec.build = build
+
+    def resource_sample(self):
+        m = self.service
+        readers = []
+        for key, r in m.readers.items():
+            transfer = r.current
+            readers.append(
+                [
+                    key,
+                    len(r.pending),
+                    r.pending.size,
+                    transfer.reserved if transfer else 0,
+                    transfer.delivered if transfer else 0,
+                ]
+            )
+        self.resources.append(
+            [monotonic_ns(), m.budget.retained, len(m.builders.jobs), readers]
+        )
 
     async def watch(self):
-        m = self.service
         while self.active:
-            readers = []
-            for key, r in m.readers.items():
-                transfer = r.current
-                readers.append(
-                    [
-                        key,
-                        len(r.pending),
-                        r.pending.size,
-                        transfer.reserved if transfer else 0,
-                        transfer.delivered if transfer else 0,
-                    ]
-                )
-            self.resources.append(
-                [monotonic_ns(), m.budget.retained, len(m.builders.jobs), readers]
-            )
             await asyncio.sleep(0.05)
+            self.resource_sample()
 
     async def handle(self, request):
         kind = request["kind"]
@@ -306,7 +364,19 @@ class Trace:
             self.publication(current[1], monotonic_ns(), 0)
             if self.cell["start"] == "off":
                 self.retain(current, "V")
+            # The paused, no-reader restart can finish within a single tick.
+            self.resource_sample()
             self.watching = asyncio.create_task(self.watch())
+        elif kind == "monitor-slow":
+            identity = self.slow.get("monitor_id")
+            return dict(
+                **self.slow,
+                ns=monotonic_ns(),
+                readers=len(m.readers),
+                retained=m.budget.retained,
+                released=identity not in m.readers
+                and identity not in m.requests.values(),
+            )
         elif kind == "monitor-ref":
             label = request["label"]
             if self.cell["start"] == "off":
@@ -339,11 +409,15 @@ class Trace:
                     or m._timer
                 ):
                     await asyncio.sleep(0.01)
+            self.resource_sample()
             self.active = False
             self.watching.cancel()
             await asyncio.gather(self.watching, return_exceptions=True)
             m.store.on_publish = None
-        elif kind not in ("monitor-end", "monitor-boundary"):
+        elif kind in ("monitor-end", "monitor-boundary"):
+            m.store.pin_query()
+            m.finish()
+        else:
             raise ValueError("unexpected observation")
         state = dict(
             **sample(),
@@ -354,20 +428,22 @@ class Trace:
         self.controls[request.get("label", kind)] = state
         return state
 
-    def save(self):
+    def save(self, directory=Path(".")):
         monitor.dispatch = self.dispatch
+        monitor_codec.build = self.build
         trace = dict(
             controls=self.controls,
+            slow=self.slow,
             batches=self.batches,
             samples=self.samples,
             requests=self.requests,
             published=self.publications,
             resources=self.resources,
         )
-        Path("monitor-service.json").write_text(
+        (directory / "monitor-service.json").write_text(
             json.dumps(trace, separators=(",", ":"))
         )
-        save(self.pins)
+        save(self.pins, directory)
 
 
 def point_from_json(value):

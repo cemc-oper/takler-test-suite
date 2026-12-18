@@ -1,6 +1,7 @@
 """Observe the unmodified product UI and its single reader in a real terminal."""
 
 import argparse
+import faulthandler
 import json
 import os
 from pathlib import Path
@@ -92,6 +93,7 @@ def run(args, output, ui):
                 selected=path,
                 detail=current.path if current else None,
                 attempt=current.attempt_id if current else None,
+                node_state=current.state if current else None,
                 position=view.query.position.model_dump() if view else None,
                 monitor_id=view.query.monitor_id if view else None,
                 nodes=len(view.query.nodes) if view else 0,
@@ -144,7 +146,9 @@ def main():
     with (
         (args.directory / "events.jsonl").open("x") as output,
         (args.directory / "ui.jsonl").open("x") as ui,
+        (args.directory / "crash.log").open("x") as faults,
     ):
+        faulthandler.enable(file=faults)
         run(args, output, ui)
 
 

@@ -71,12 +71,18 @@ def descendants(root, *, extra_roots=(), server_pid=None):
     while pending:
         pid, expected_identity = pending.pop()
         base = Path(f"/proc/{pid}")
-        for attempt in range(4):
+        identity = None
+        # Releasing a multi-GiB address space can outlast a few short
+        # retries. Bound the total delay below one sampling period.
+        for delay in (0.002, 0.008, 0.03, 0.08, 0.2, None):
             try:
                 fields = (base / "stat").read_text().rsplit(")", 1)[1].split()
                 if fields[0] in {"Z", "X"}:
                     break
-                identity = int(fields[19])
+                start_ticks = int(fields[19])
+                if identity is not None and start_ticks != identity:
+                    break
+                identity = start_ticks
                 if expected_identity is not None and expected_identity != identity:
                     break
                 if (pid, identity) in seen:
@@ -98,9 +104,17 @@ def descendants(root, *, extra_roots=(), server_pid=None):
                     role = helper_role((base / "cmdline").read_bytes().split(b"\0"))
                     if role:
                         row["helper_role"] = role
-                children = [
-                    int(p) for p in (base / f"task/{pid}/children").read_text().split()
-                ]
+                # Linux attributes a child to the thread that called clone().
+                # PTYs and recovery peers are launched from worker threads.
+                children = []
+                for task in (base / "task").iterdir():
+                    try:
+                        children.extend(
+                            map(int, (task / "children").read_text().split())
+                        )
+                    except (FileNotFoundError, ProcessLookupError):
+                        # A transient worker can exit during enumeration.
+                        continue
                 if process_identity(pid) == identity:
                     seen.add((pid, identity))
                     result.append(row)
@@ -111,11 +125,12 @@ def descendants(root, *, extra_roots=(), server_pid=None):
             except (PermissionError, KeyError):
                 # Linux can deny /proc/PID/fd during exit/exec. Do not discard a
                 # persistently unreadable live process or count a reused PID.
-                if process_identity(pid) is None:
+                current = process_identity(pid)
+                if current is None or (identity is not None and current != identity):
                     break
-                if attempt == 3:
+                if delay is None:
                     raise
-                time.sleep(0.002)
+                time.sleep(delay)
     return result
 
 

@@ -120,6 +120,15 @@ async def play_faults(evidence, driver, plan, measure):
                 break
             await asyncio.sleep(0.01)
         stages[label] = dict(capacity=state, **(await request("state", None)))
+        if boundary.monitor and label in (
+            "waiting",
+            "requeued",
+            "before_replace",
+            "replaced",
+            "stopping",
+            "drained",
+        ):
+            await boundary.monitor.boundary(label)
         return stages[label]["tasks"]
 
     try:

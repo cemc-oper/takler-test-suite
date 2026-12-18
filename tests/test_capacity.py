@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import multiprocessing
@@ -31,6 +32,19 @@ def test_sampler_identifies_checkpoint_child_without_persisting_command_line():
         child.terminate()
         child.join(5)
         child.close()
+
+
+def test_sampler_includes_child_of_another_live_thread_once():
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        child = pool.submit(
+            subprocess.Popen, [sys.executable, "-c", "import time; time.sleep(30)"]
+        ).result(timeout=5)
+        try:
+            rows = descendants(os.getpid())
+            assert [r["pid"] for r in rows].count(child.pid) == 1
+        finally:
+            child.terminate()
+            child.wait(timeout=5)
 
 
 def evidence(tmp_path):
@@ -131,6 +145,22 @@ def test_proc_fd_permission_race_ignores_only_exited_process(tmp_path, monkeypat
         if process.poll() is None:
             process.kill()
             process.wait(timeout=3)
+
+
+def test_fd_permission_race_during_slow_address_space_release(monkeypatch):
+    original = Path.iterdir
+    remaining = 5
+
+    def temporary(path):
+        nonlocal remaining
+        if path == Path(f"/proc/{os.getpid()}/fd") and remaining:
+            remaining -= 1
+            raise PermissionError("teardown or exec in progress")
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", temporary)
+    assert any(row["pid"] == os.getpid() for row in descendants(os.getpid()))
+    assert remaining == 0
 
 
 def test_proc_persistent_permission_error_remains_a_measurement_failure(monkeypatch):

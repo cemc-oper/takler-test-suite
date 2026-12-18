@@ -14,6 +14,17 @@ from ..replay.clock import monotonic_ns
 from ..harness.runtime import wait_for
 
 
+def peak_kib(status):
+    # A reader forked by the recovered scheduler inherits its parent's high
+    # water mark across exec in getrusage. VmHWM describes this process image.
+    for line in status.splitlines():
+        if line.startswith("VmHWM:"):
+            _, size, unit = line.split()
+            if unit == "kB" and int(size) > 0:
+                return int(size)
+    raise ValueError("missing process image peak")
+
+
 class Recorder:
     def __init__(self, output, directory, capture):
         self.output = output
@@ -106,7 +117,8 @@ class Recorder:
         self.emit(
             "closed",
             start_ns=start,
-            peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            peak_kib=peak_kib(Path("/proc/self/status").read_text()),
+            rusage_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         )
 
 
@@ -119,6 +131,7 @@ def main():
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--capture", default="")
     parser.add_argument("--armed", action="store_true")
+    parser.add_argument("--cancel", action="store_true")
     args = parser.parse_args()
     client = TaklerServiceClient(
         args.host, args.port, transport_name=args.transport, retry_window=0
@@ -133,7 +146,21 @@ def main():
             interval=0.001,
         )
     recorder.emit("open")
-    reader = client.open_monitor(scope_path=args.scope, on_update=recorder.update)
+    opened = threading.Event()
+
+    def report(status, view):
+        recorder.update(status, view)
+        if args.cancel and status.state == "receiving" and status.pages == 1:
+            # Identify only this process at the page boundary. The next request
+            # is held by the peer. The client is free to issue and cancel it.
+            if not opened.wait(5):
+                raise TimeoutError("reader was not opened")
+            identity = reader._address["monitor_id"]
+            (args.directory / "hold").write_text(identity)
+            recorder.emit("barrier", monitor_id=identity, pages=1, stale=status.stale)
+
+    reader = client.open_monitor(scope_path=args.scope, on_update=report)
+    opened.set()
     try:
         for line in sys.stdin:
             command = line.strip()

@@ -24,6 +24,7 @@ class Reader:
         scope="/",
         capture="all",
         armed=False,
+        cancel=False,
     ):
         self.directory = Path(directory)
         self.directory.mkdir(mode=0o700)
@@ -56,8 +57,20 @@ class Reader:
             "--capture",
             capture,
         ]
-        if armed:
+        if armed and go:
+            argv = [
+                sys.executable,
+                "-B",
+                "-m",
+                "takler_test_suite.full_monitor.start_go",
+                str(self.directory),
+                *argv,
+            ]
+        elif armed:
             argv += ["--armed"]
+        if cancel:
+            require(not go, "cancellation target must be Python")
+            argv += ["--cancel"]
         with (self.directory / "reader.log").open("xb") as log:
             self.process = subprocess.Popen(
                 argv,
@@ -75,7 +88,7 @@ class Reader:
         try:
             with (
                 self.process.stdout,
-                (self.directory / "events.jsonl").open("xb") as stream,
+                (self.directory / "events.jsonl").open("xb", buffering=0) as stream,
             ):
                 for line in self.process.stdout:
                     stream.write(line)
