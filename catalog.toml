@@ -558,3 +558,16 @@ capabilities = ["scheduler", "dependency_latency", "submission_receipts", "shell
 profiles = ["local"]
 status = "executable"
 entry = "cases/capacity/mixed_load/cap_006_schedule/case.py"
+
+[[cases]]
+id = "CAP-007"
+title = "完整监控与同版本核对"
+area = "capacity"
+category = "mixed_load"
+kind = "service"
+difficulty = "L4"
+roles = ["developer", "administrator"]
+capabilities = ["full_monitor", "public_snapshot", "incremental_updates"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/capacity/mixed_load/cap_007_monitor/case.py"

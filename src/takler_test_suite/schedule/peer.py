@@ -110,7 +110,7 @@ def final_state(scheduler, nodes):
     )
 
 
-async def serve(sock, window, level):
+async def serve(sock, window, level, *, monitor=None):
     configure(level=level)
     reader, writer = await asyncio.open_connection(sock=sock)
     plan = inputs(window)
@@ -120,6 +120,8 @@ async def serve(sock, window, level):
             ((time.time_ns() // 10**9 + plan["lead_seconds"]) // 60 + 1) * 60 * 10**9
         )
     bunch, actors, targets, extras = prepare_graph(plan, due_wall_ns)
+    if monitor is not None:
+        monitor.prepare(bunch)
     nodes = actors + targets + extras
     channels = SimpleNamespace(actors=nodes)
     scheduler = Scheduler(bunch, interval_main_loop=plan["interval"])
@@ -160,6 +162,8 @@ async def serve(sock, window, level):
             flows=list(bunch.flows),
             clock=sample(),
         )
+        if monitor is not None:
+            monitor.install(scheduler, ready)
         writer.write(json.dumps(ready).encode() + b"\n")
         await writer.drain()
         progress = []
@@ -242,6 +246,8 @@ async def serve(sock, window, level):
         scheduler.query_service.close()
         writer.close()
         await writer.wait_closed()
+        if monitor is not None:
+            await asyncio.to_thread(monitor.save)
 
 
 if __name__ == "__main__":

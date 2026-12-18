@@ -139,3 +139,14 @@ uv run --locked python -B -m takler_test_suite.schedule.export --runs-dir "$root
 可加 `--window chain` 只测该配置的预热和三轮。单独指定 `--window smoke`、`--window burst-16-overflow` 或 `--window burst-14040-slow` 时只运行一次。极限组在 14,040 个任务同时就绪时使用相同的模拟执行器和生产命令上限。这些单独批次均不能代替完整矩阵。
 
 每次选择新的目录。版本、后端或输入发生变化时停止，无法核实清理时先排查进程。非零退出保留实际记录和首项差异。重跑使用独立目录，注明原因。详见[逐轮核对与脱敏导出](reports.md#cap-006-逐轮核对)。
+
+## CAP-007 完整监控
+
+[场景参考](_generated/cases/cap-007.md)说明独立读者和同版本核对。默认小树验证一次 Meter 更新。大树必须显式选择。运行目录应在仓库外且仅本人可读。
+
+```bash
+umask 077
+root=$(mktemp -d)
+uv run --locked python -B run.py --runs-dir "$root/small" run CAP-007 --profile local
+SCENARIO_FULL_MONITOR=large uv run --locked python -B run.py --runs-dir "$root/large" run CAP-007 --profile local
+```
