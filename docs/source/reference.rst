@@ -9,3 +9,4 @@
    reports
    schedule-results
    monitor-admission
+   monitor-compatibility

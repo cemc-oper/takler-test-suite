@@ -91,6 +91,9 @@ async def screen(ready, trace):
     from textual.widgets import Switch
 
     class Observed(TaklerTuiService):
+        # This historical measurement explicitly exercises the v1 query path.
+        open_monitor = None
+
         pages = 0
         polls = 0
 

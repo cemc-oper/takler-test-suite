@@ -24,7 +24,7 @@ class Probe:
             argv = [str(binary)]
         else:
             argv = [
-                sys.executable,
+                getattr(service, "probe_python", sys.executable),
                 "-B",
                 str(ASSETS / "query_probe.py"),
             ]

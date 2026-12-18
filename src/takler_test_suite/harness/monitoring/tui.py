@@ -58,6 +58,8 @@ async def _session(conn, port, scope, marker, timeout):
     class ObservedService(TaklerTuiService):
         """Timestamp the real service's public return values before the app draws."""
 
+        # This historical measurement explicitly exercises the v1 query path.
+        open_monitor = None
         view = detail = root = None
         views = snapshots = details = 0
         view_ns = root_ns = 0

@@ -17,7 +17,16 @@ from takler_test_suite.harness.runtime import require
 def build_flow(jobs):
     flow = jobs.flow("session")
     jobs.task(flow, "producer")
-    jobs.task(flow, "downstream", "/session/producer == complete")
+    downstream = jobs.task(flow, "downstream", "/session/producer == complete")
+    # Complete is committed before the child CLI and its parent shell exit.
+    # Observe the real submission separately before admitting the second shell.
+    downstream.add_parameter(
+        "TAKLER_SHELL_JOB_CMD",
+        "timeout --foreground 60s bash -c "
+        '\'until test -f "$1/start-next"; do test ! -f "$1/stop" || exit 1; sleep 0.02; done\' '
+        "_ {{ SCENARIO_DATA_SHELL }} && "
+        "{{ TAKLER_JOB | shquote }} 1> {{ TAKLER_JOBOUT | shquote }} 2>&1",
+    )
     dormant = flow.add_container("dormant")
     for index in range(2100):
         dormant.add_task(f"item{index:04}")
@@ -60,18 +69,36 @@ def run(evidence, service):
         delta1 = probe.ok("since")
         require(
             delta1["nodes"][producer]["status"] == "active"
+            and delta1["nodes"][downstream]["status"] == "queued"
+            and delta1["nodes"][downstream].get("attempt_id") is None
             and delta1["nodes"][producer]["attempt_id"]
             == active[producer]["groups"]["runtime"]["attempt_id"],
             "Sparse update lost active identity",
         )
         producer_key = jobs.action(active, producer, "success")
+        submitted = jobs.phase(
+            "downstream-submitted", {producer: "complete", downstream: "submitted"}
+        )
+        pending = probe.ok("since")
+        attempt = submitted[downstream]["groups"]["runtime"]["attempt_id"]
+        require(
+            attempt
+            and pending["nodes"][producer]["status"] == "complete"
+            and pending["nodes"][downstream]["status"] == "submitted"
+            and pending["nodes"][downstream]["attempt_id"] == attempt
+            and "exit_upper_ns" in jobs.intervals[producer_key]
+            and jobs.key(downstream, attempt) not in jobs.intervals,
+            "Downstream execution was not separated from submission",
+        )
+        (jobs.data / "start-next").touch()
         active2 = jobs.phase(
             "downstream-active", {producer: "complete", downstream: "active"}
         )
         delta2 = probe.ok("since")
         require(
             delta2["nodes"][producer]["status"] == "complete"
-            and delta2["nodes"][downstream]["status"] == "active",
+            and delta2["nodes"][downstream]["status"] == "active"
+            and delta2["nodes"][downstream]["attempt_id"] == attempt,
             "Dependency transitions did not converge",
         )
         downstream_key = jobs.action(active2, downstream, "success")
@@ -156,6 +183,7 @@ def run(evidence, service):
                 "initial": initial,
                 "unchanged": unchanged,
                 "active": delta1,
+                "submitted": pending,
                 "dependency": delta2,
                 "converged": converged,
                 "lease_polls": polls,
@@ -177,6 +205,7 @@ def run(evidence, service):
             **checks,
             unchanged_since=True,
             sparse_changes=True,
+            submitted_before_downstream_init=True,
             page_expiry=True,
             scope_lease_continued=True,
             reconnect_same_service=True,
