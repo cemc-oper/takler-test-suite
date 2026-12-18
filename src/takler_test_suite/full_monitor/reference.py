@@ -18,8 +18,8 @@ def line(item):
     ).encode()
 
 
-def project(version, row, fact):
-    full = _full_node(version, row.path, tuple(GROUPS))
+def project(version, row, fact, *, extension=None):
+    full = _full_node(version, row.path, tuple(GROUPS), monitor=extension is not None)
     groups = full["groups"]
     summary = full["summary"]
     parameters = groups["parameters"]
@@ -100,7 +100,7 @@ def project(version, row, fact):
         ],
     ]
     check = [fact.reason, fact.tree, fact.checked_at, fact.completion] if fact else None
-    return line(["put", packed, check, None])
+    return line(["put", packed, check, extension])
 
 
 def save(pins, directory=Path(".")):

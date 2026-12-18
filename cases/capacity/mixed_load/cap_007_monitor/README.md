@@ -36,3 +36,7 @@ uv run --locked python -B -m takler_test_suite.full_monitor.boundaries
 运行目录含会话标识和逐项公开值，只用于本机复核。进程退出时检查同目录的 `reader.log`、`replay-server.log`。小树和静态大树只验证协议与同版本比较。并发组选用最小协议读者，不能代表产品客户端的时延。受控屏障的耗时单列。
 
 复核并只导出计数、版本号、资源用量及相对耗时可执行 `uv run --locked python -B -m takler_test_suite.harness.monitoring.admission_report --runs-dir "$root/admission" --output "$root/admission.csv"`。输出文件应尚不存在。该命令另核对原生生效记录，避免把 RPC 结束时刻当作写入时刻。
+
+## 产品客户端和终端故障
+
+[独立故障矩阵](../../../../docs/source/monitor-faults.md)使用 Python、Go 和 tmux 真实终端。包含 46 个本地窗口和单独的离线复核命令。CAP-004 仍使用 v1 判断，两个结果分别记录。

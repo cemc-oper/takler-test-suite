@@ -10,3 +10,4 @@
    schedule-results
    monitor-admission
    monitor-compatibility
+   monitor-faults

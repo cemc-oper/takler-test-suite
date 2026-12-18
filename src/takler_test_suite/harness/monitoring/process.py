@@ -14,6 +14,23 @@ from ..runtime import RunError, require
 from .windows import HeadlessWindow, RpcTrace
 
 
+def reader_environment(secret_file):
+    """Keep the per-reader credentials and local routing isolated for both APIs."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TAKLER_")}
+    pythonpath = env.get("PYTHONPATH")
+    env.update(
+        PYTHONPATH=os.pathsep.join([str(SOURCE_DIR), pythonpath])
+        if pythonpath
+        else str(SOURCE_DIR),
+        TAKLER_SECRET_FILE=str(Path(secret_file).resolve()),
+        TAKLER_TIMEOUT="0",
+        no_proxy="localhost,127.0.0.1",
+        NO_PROXY="localhost,127.0.0.1",
+        no_grpc_proxy="localhost,127.0.0.1",
+    )
+    return env
+
+
 class ProcessWindow:
     """Launch a fresh interpreter and keep its IPC and shutdown outcome per reader."""
 
@@ -28,18 +45,7 @@ class ProcessWindow:
         self._ipc_timed_out = False
         self.cleanup_outcome = None
         self._trace = {}
-        env = {k: v for k, v in os.environ.items() if not k.startswith("TAKLER_")}
-        pythonpath = env.get("PYTHONPATH")
-        env.update(
-            PYTHONPATH=os.pathsep.join([str(SOURCE_DIR), pythonpath])
-            if pythonpath
-            else str(SOURCE_DIR),
-            TAKLER_SECRET_FILE=str(Path(secret_file).resolve()),
-            TAKLER_TIMEOUT="0",
-            no_proxy="localhost,127.0.0.1",
-            NO_PROXY="localhost,127.0.0.1",
-            no_grpc_proxy="localhost,127.0.0.1",
-        )
+        env = reader_environment(secret_file)
         parent, child = socket.socketpair()
         with parent, child:
             self.process = subprocess.Popen(

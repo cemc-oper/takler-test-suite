@@ -34,6 +34,11 @@ def _screen_observation(svg, marker, state, suspended):
         row = rows.setdefault(node.get("y"), [])
         row.append("".join(node.itertext()).replace("\xa0", " "))
     lines = [" ".join(" ".join(row).split()) for row in rows.values()]
+    return screen_observation(lines, marker, state, suspended)
+
+
+def screen_observation(lines, marker, state, suspended):
+    """The same visible path and state are required in SVG and PTY observations."""
     label = f"suspend ({state})" if suspended else state
     path_visible = any(
         "Path:" in line and marker in line.split("Path:", 1)[1].split()
