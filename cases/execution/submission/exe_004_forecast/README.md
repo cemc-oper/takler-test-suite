@@ -60,3 +60,27 @@ uv run --locked --group workflow python -B -m takler_test_suite.workflow.waits -
 - `index.json`、检查点、配置、控制脚本和逐条观察留在私有目录。复核会校验原始记录摘要并重算 `waiting.csv`。表中 `attempt` 和 `rid` 为身份是否存在，空白表示该项未提供。来源树与观察版本仅能在同一会话内比较。时间为证据采样时刻，经过时间取自单调时钟。
 
 本地工作流无需提前作业号。业务环境的提前查询、可信关联来源、时区与跨日、迟到规则、重复周期、标签及交付时限均需独立确认。恢复到较旧备份时还要先核对备份后才派生的作业，不能因为恢复树没有记录就重复提交。
+
+## 六对定义的批量核对
+
+不带参数只打印计划。显式使用 `--execute` 后按 W01 到 W12 串行执行，每行启动一个全新进程。然后依次用 Python/gRPC、Go/HTTP 各跑一次 EXE-002 和 EXE-003。只有 EXE-004 的 44 个作业计入本组。所有运行都需要前置条件中列出的环境。
+
+```bash
+umask 077
+base=$(mktemp -d "${TMPDIR:-/tmp}/takler-forecast-XXXXXXXX")
+args=(--runs-dir "$base/runs" --compat-dir "$base/legacy" --output "$base/review")
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix --execute "${args[@]}"
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix --verify "${args[@]}"
+```
+
+已有按相同顺序单独完成的两个原始目录时，可在新导出目录使用 `--export`。执行、导出、复算三种模式互斥。单轮异常立即停止，保留原始记录，另起目录完整执行。不能混入旧试跑或复用其他路径的通过结果。
+
+| 文件 | 内容 |
+| --- | --- |
+| `workflows.csv` | 每行的构建入口、首次及最终结果、右支退出、汇合次数、产物长度、进程重叠、观察耗时、服务资源与两个摘要 |
+| `workflow-jobs.csv` | 每个真实作业的授权、进程区间、独立受理、终态上报、内核回收和退出码。时刻按相对本轮 prepare 授权的毫秒表示 |
+| `workflow-legacy.csv` | 两个旧案例的四条独立兼容结果 |
+| `private-index.json` | 私有原始证据清单与摘要。含真实作业路径，禁止公开 |
+
+复算时保持原运行路径及配套软件。按文件复查定义与模板、重新只读预检两份 v1 定义，逐项复核进程、收据和屏障。归一化图摘要只替换本轮工作目录，按同一 child 组合比较。业务摘要比较四步状态、观察结果、令牌、事件、进度、退出码、上报次数和产物，不要求不同服务分配相同身份和版本。只发布上述三份 CSV。

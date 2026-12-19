@@ -130,3 +130,18 @@ python3 -B run.py inspect exe-001-abcd1234
 | `130` | 用户按 Ctrl+C 中断 | 查看 `interrupted` 结果及中断后的清理记录 |
 
 场景中的预期拒绝、崩溃或异常退出由用例单独断言，不会仅因客户端返回业务错误就把整个用例判为失败。批量入口的聚合结果和退出行为见[批量运行与 Selection](batch.md#中断与退出码)。
+
+## 双入口预报工作流
+
+`EXE-004` 单行参数见[配置](configuration.md)。使用真实 Orvix local、配套 Go 客户端及 workflow 依赖组。无参数批次命令只预览，不启动作业。Bash 下可在套件根运行以下命令。
+
+```bash
+umask 077
+base=$(mktemp -d "${TMPDIR:-/tmp}/takler-forecast-XXXXXXXX")
+args=(--runs-dir "$base/runs" --compat-dir "$base/legacy" --output "$base/review")
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix --execute "${args[@]}"
+uv run --locked --group workflow python -B -m takler_test_suite.workflow.matrix --verify "${args[@]}"
+```
+
+批次按六对定义运行 12 行，独立核对每个作业的授权、外部受理、子进程和产物。两种路由的 EXE-002 与 EXE-003 另计。已有两组原始目录时，用 `--export` 指定新的导出目录。仅分享复算通过的三份 CSV，原始证据与索引留在私有目录。作业编号、身份变化和恢复暂停专项单独使用 `python -B -m takler_test_suite.workflow.waits --runs-dir "$base/waits"`，加 `--verify` 可以复核。
