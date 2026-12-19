@@ -21,7 +21,7 @@ def _children():
     return {int(pid) for pid in children.read_text().split()}
 
 
-def enable(service):
+def adopt(service):
     """Adopt only orphaned descendants of this single-case Linux runner."""
     if not sys.platform.startswith("linux") or not Path("/proc/self/stat").is_file():
         raise EnvironmentBlocked(
@@ -39,6 +39,10 @@ def enable(service):
         raise EnvironmentBlocked("Cannot collect local job exit codes")
     service.previous_subreaper = old.value
     service.job_exits = {}
+
+
+def enable(service):
+    adopt(service)
     # Only change this peer's entry point. The actual operator and child
     # binaries, command handlers, core and Orvix launcher stay in use.
     launch = service.directory / "peer"
@@ -98,7 +102,7 @@ def _drain(evidence, service):
         pending = _children() - service.previous_children
         if not pending:
             return True
-        for path in (evidence.directory / "jobs").rglob("*.info.yaml"):
+        for path in evidence.directory.rglob("*.info.yaml"):
             info = yaml.safe_load(path.read_bytes())
             if info.get("scheduler") != "local":
                 continue
