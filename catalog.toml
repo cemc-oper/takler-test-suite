@@ -482,6 +482,19 @@ status = "executable"
 entry = "cases/execution/submission/exe_003_workflow/case.py"
 
 [[cases]]
+id = "EXE-004"
+title = "双入口预报产品汇总和完整监控"
+area = "execution"
+category = "submission"
+kind = "job"
+difficulty = "L4"
+roles = ["developer", "operator"]
+capabilities = ["takflow", "orvix_local", "preflight", "full_monitor", "child_identity", "parallel", "failure", "observation_timeout"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/execution/submission/exe_004_forecast/case.py"
+
+[[cases]]
 id = "CAP-001"
 title = "大树与宽字段查询"
 area = "capacity"

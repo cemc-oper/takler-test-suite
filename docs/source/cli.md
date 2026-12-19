@@ -108,7 +108,7 @@ uv run --locked python cases/execution/submission/exe_001_local_shell/case.py
 | `local` / Go / gRPC | 需要 `SCENARIO_GO_CLIENT`；查询探针用例另需 `SCENARIO_GO_PROBE` | 未列入；运行前应明确选择用例并检查其依赖 |
 | `local` / Go / HTTP | 需要 HTTP extra、Go 客户端及按需的查询探针；同时分配内部 gRPC 和 HTTP 端口 | 9 个明确列出的用例，详见[默认交付清单](batch.md#默认交付清单) |
 
-Go 下的 `QRY-001`–`003` 和 `SEC-003` 需要查询探针。`EXE-002`、`EXE-003` 无论选择哪种客户端都需要真实 orvix，`EXE-003` 还需要 takflow。容量和监控实现直接使用 Python/gRPC 客户端，其他组合会在准备阶段记为 `environment_blocked`。
+Go 下的 `QRY-001`–`003` 和 `SEC-003` 需要查询探针。`EXE-002` 至 `EXE-004` 都需要真实 orvix，后两项还需要 takflow。`EXE-004` 的流程编号和 child 路由必须匹配，见[配置](configuration.md)。容量和监控实现直接使用 Python/gRPC 客户端，其他组合会在准备阶段记为 `environment_blocked`。
 
 组合表描述执行范围和依赖，不是测试结果。单轮判定以 `report.json` 为准，批量判定以 `summary.json` 为准。
 

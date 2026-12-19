@@ -21,7 +21,7 @@ export TAKLER_PYTHON="$PWD/.venv/bin/python"
 
 - `--group test` 会额外安装 pytest 和 Ruff。
 - `--group replay-log` 为 CAP-005 的日志后端对照安装 Takler 的 `log` extra。默认组不引入 Loguru。比较两种后端时使用不同的 `UV_PROJECT_ENVIRONMENT`，按 `environment.json` 中的 `logging_backend` 核对实际使用的后端和版本。
-- `--group workflow` 会额外安装 EXE-003 所需的 takflow。批量清单包含 EXE-003 时也应选这一组。
+- `--group workflow` 会额外安装 EXE-003 和 EXE-004 所需的 takflow。批量清单包含其中任一用例时也应选这一组。
 - `--only-group docs` 只安装文档构建依赖。可用 `--all-groups` 同步各组。
 
 `uv.lock` 记录 Takler 的本地路径，并通过 Git 提交锁定 takflow 的版本。`validate` 和 `list` 也可以直接用系统 Python 执行。
@@ -39,7 +39,7 @@ export TAKLER_PYTHON="$PWD/.venv/bin/python"
 | `--transport http` | 在待测 Python 环境安装 Takler 的 `http` extra |
 | `--client go` | 设置 `SCENARIO_GO_CLIENT` 为 `takler_client` 的绝对可执行路径 |
 | Go 下的 QRY-001–003、SEC-003 | 另设 `SCENARIO_GO_PROBE` 为与 Go CLI 同源码版本构建的 `query_probe` 绝对路径 |
-| EXE-002、EXE-003 | 设置 `SCENARIO_ORVIX_BIN` 为真实 [orvix](https://github.com/cemc-oper/orvix) 的绝对可执行路径，使用 `local` 后端。EXE-003 要求文件名为 `orvix`，并在待测 Python 环境安装兼容的 [takflow](https://github.com/cemc-oper/takflow) |
+| EXE-002 至 EXE-004 | 设置 `SCENARIO_ORVIX_BIN` 为真实 [orvix](https://github.com/cemc-oper/orvix) 的绝对可执行路径，使用 `local` 后端。EXE-003 和 EXE-004 要求文件名为 `orvix`，并在待测 Python 环境安装兼容的 [takflow](https://github.com/cemc-oper/takflow) |
 | SEC-002 | 系统 `openssl` 命令，用于生成本轮测试证书 |
 | RCV-003、CAP-004 | `/usr/bin/python3` 提供 Linux pidfd API，供清理 checkpoint 辅助进程使用 |
 | RCV-004 | 以普通用户运行，运行目录所在文件系统须实施 Unix 目录权限 |

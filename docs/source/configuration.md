@@ -10,7 +10,8 @@
 | `XDG_STATE_HOME` | 非 `takler-devel/repo/` 布局下的默认单次运行根目录 | 必须为绝对路径才生效；未设或为相对路径时使用 `~/.local/state` |
 | `SCENARIO_GO_CLIENT` | 所有 `--client go` 的本地用例 | Go 时必填；`takler_client` 的绝对可执行路径 |
 | `SCENARIO_GO_PROBE` | Go 下的 `QRY-001`–`003`、`SEC-003` | 这些组合必填；与 Go CLI 同源码版本构建的 `query_probe` 绝对路径 |
-| `SCENARIO_ORVIX_BIN` | `EXE-002`、`EXE-003` | 必填；真实 orvix 的绝对可执行路径。`EXE-003` 要求文件名恰好为 `orvix` |
+| `SCENARIO_ORVIX_BIN` | `EXE-002` 至 `EXE-004` | 必填，真实 orvix 的绝对可执行路径。后两个用例要求文件名恰好为 `orvix` |
+| `SCENARIO_FORECAST` | `EXE-004` | W01 至 W06 配 Python/gRPC，W07 至 W12 配 Go/HTTP，默认各组第一行 |
 | `SCENARIO_CAPACITY_CONFIG` | `CAP-001`–`003` | 默认 `assets/capacity.toml`；可指向另一份完整 TOML |
 | `SCENARIO_MONITOR_CONFIG` | `CAP-004` | 默认 `assets/monitoring.toml`；可指向另一份完整 TOML |
 | `SCENARIO_FULL_MONITOR` | `CAP-007` | 默认 `small`，可选 `large`、`burst`、`held` 或 M01–M24，见[监控矩阵](monitor-matrix.md) |
@@ -40,7 +41,7 @@ orvix 使用 `local` 后端：
 export SCENARIO_ORVIX_BIN=/absolute/path/to/bin/orvix
 ```
 
-`EXE-003` 还需要在待测 Python 环境安装兼容的 takflow；套件环境可用 `uv sync --locked --group workflow` 安装。完整系统依赖见[环境准备](baseline.md)。
+`EXE-003` 和 `EXE-004` 还需要在待测 Python 环境安装兼容的 takflow；套件环境可用 `uv sync --locked --group workflow` 安装。完整系统依赖见[环境准备](baseline.md)。
 
 ## 控制超时
 
