@@ -12,12 +12,33 @@
 2. 在只读模板目录对两份定义和原生 Flow 预检。对每个入口注入 11 组反例，检查错误所属节点、字段及类别。不可执行的扩展与动态包含必须单列为未验证。
 3. 比对独立监控的服务会话、两个版本号、公开内容摘要、文件清单、身份与钩子调用。预检期间禁止写入和外部动作。
 
+4. 只装载矩阵指定的那份定义。启动真实服务及 Orvix local。监控确认 ready 事件及 20、80 两个进度值后才依次放行 prepare。
+5. 两支都 active 且各持一枚 workers 令牌时，对照 Orvix sidecar、运行中状态、Init、脚本发布的 PID 和内核启动时刻。确认存活区间重叠、分支值为 10 和 31 后放开左支。
+6. 左支完成时右支仍须 active 并持有令牌。受控等待行先用 2 秒观察同一目标，核对超时后原尝试仍在。全部行都在解除右支屏障前启动正常观察，正常观察上限为 120 秒，单流程总预算 300 秒。
+7. 失败行核对右支内核退出码 7 和 Abort，merge 保持 queued，无授权、脚本或产物。其他行只允许两支完成后授权一次 merge，结果必须逐字节符合预期，包含末尾换行。
+8. 关闭读者和服务，检查读者数、端口、提交槽、令牌、子进程和关机检查点。离线复核实际命令与调度记录，再给出本行结论。
+
+## 运行示例
+
+在套件根目录运行。每条命令使用单独的 Linux 进程。运行器需能读取 `/proc` 并通过 `PR_SET_CHILD_SUBREAPER` 收集这次执行的内核退出状态。设置 `SCENARIO_ORVIX_BIN` 和 Go 路径后执行下列命令。
+
+```bash
+umask 077
+SCENARIO_FORECAST=W04 uv run --locked --group workflow python -B run.py run EXE-004 --profile local
+SCENARIO_FORECAST=W11 uv run --locked --group workflow python -B run.py run EXE-004 --profile local --client go --transport http
+```
+
 ## 关键证据
 
 - `components.json` 记录版本、原生包、child 程序、Orvix 及输入摘要。
 - `python.json`、`takflow.json` 为独立导出的定义。`definitions.json` 给出各自摘要、模板摘要及消除本轮工作路径后的定义摘要。
 - `preflight.json` 包含每项反例的定位、运行期占位假设、只读目录清单及预检前后版本。保留在私有运行目录中。
+- `phase-*.json`、`short.json`（仅受控等待）、`progress.json` 和 `normal.json` 记录有序屏障、最后可信版本及目标尝试。
+- `receipts.json`、`process-intervals.json`、`kernel-exits.json` 和 `scheduler-evidence.json` 分别保存原始受理与状态、进程区间、内核回收和服务进程采样。服务入口使用安装的 TaklerServer 和内置 ScheduleTiming，另记录命令到达及返回时间。
+- `verified.json` 记录离线复算结果。最终仍须检查 `report.json` 的运行及清理状态。预期的业务失败或观察超时在所有保护条件均满足后才算用例通过。
 
 ## 排查与限制
 
 参数、路径和脚本不对外发布。预检使用示意身份，无法确认任何真实作业已被受理。目录差异或短暂的创建后删除都判为失败。切换到匹配的依赖和配套二进制后再重跑。
+
+Orvix local 的结束标签无法区分实际脚本成功或退出 7。必须同时核对内核退出码、真实 child 上报与业务产物。调试时保留同一个私有目录，避免移动后破坏绝对路径关联。只读预检与进程控制均使用本机受信任样例，不代表业务集群的提交及恢复语义。

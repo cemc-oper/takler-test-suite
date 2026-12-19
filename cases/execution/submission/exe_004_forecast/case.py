@@ -1,17 +1,31 @@
-"""EXE-004 本地预报产品汇总和完整监控。
+"""EXE-004 双入口预报产品汇总和完整监控。
 
-分别用 Python 和 takflow 构建同一需求的 v1 定义，对照独立预期图。
-成功、失败和未验证输入均不得通过预检创建文件、分配身份或触发作业。
+分别用 Python 和 takflow 构建并预检同一需求的 v1 定义，再选择一份交给独立服务。
+Orvix local 执行真实作业，逐项核对两支重叠、汇合顺序、进程退出和产物。
+右支失败时不允许汇合。短观察超时后必须由原尝试继续完成。
 """
 
-from takler_test_suite.workflow.inputs import prepare as prepare
+from takler_test_suite.workflow import inputs
+
+
+def prepare(evidence, service):
+    inputs.prepare(evidence, service)
+    from takler_test_suite.workflow.processes import enable
+
+    enable(service)
 
 
 def run(evidence, service):
-    from takler_test_suite.workflow.preview import qualify
+    from takler_test_suite.workflow.exercise import run as execute
 
-    target, checks = qualify(evidence, service)
-    evidence.record_checks(definition=target.name, **checks)
+    execute(evidence, service)
+
+
+def cleanup(evidence, service):
+    if hasattr(service, "previous_subreaper"):
+        from takler_test_suite.workflow.processes import cleanup as collect
+
+        collect(evidence, service)
 
 
 if __name__ == "__main__":
