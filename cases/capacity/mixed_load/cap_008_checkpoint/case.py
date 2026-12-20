@@ -14,19 +14,28 @@ def prepare(evidence, service):
     from takler_test_suite.checkpoints.plan import cells
 
     name = os.environ.get("SCENARIO_CHECKPOINT", "small")
-    if name not in ("small", *cells()) or (service.client_kind, service.transport) != (
+    if (service.client_kind, service.transport) != (
         "python",
         "grpc",
     ):
-        raise EnvironmentBlocked(
-            "Use small or a registered P01-P10 cell over Python/gRPC"
-        )
+        raise EnvironmentBlocked("Use Python/gRPC for checkpoint scenarios")
+    if name.startswith("period-"):
+        from takler_test_suite.checkpoints import period
+
+        period.prepare(evidence, service, name.removeprefix("period-"))
+    elif name not in ("small", *cells()):
+        raise EnvironmentBlocked("Unknown checkpoint configuration")
     service.cell = name
 
 
 def run(evidence, service):
     from takler_test_suite.checkpoints.window import run, small
 
+    if service.cell.startswith("period-"):
+        from takler_test_suite.checkpoints import period
+
+        period.run(evidence, service)
+        return
     service.stop()
     check = small(evidence) if service.cell == "small" else run(evidence, service.cell)
     evidence.record_checks(**asyncio.run(check))

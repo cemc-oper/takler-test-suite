@@ -23,7 +23,7 @@ PREPARE = "prepare stream definitions runtime cross_check validated encode_defin
 PUBLISH = "publish_wait publish_locked primary_replace directory_sync published outcome returned"
 
 
-def check_sequence(events, seq, row, final):
+def check_sequence(events, seq, row, final, *, cold=True):
     rows = [r for r in events if r["sequence"] == seq]
     names = [r["stage"] for r in rows]
     points = {r["stage"]: r for r in rows}
@@ -60,7 +60,7 @@ def check_sequence(events, seq, row, final):
     )
     if not final:
         require(
-            points["process_pool"]["cold"]
+            points["process_pool"]["cold"] is cold
             and points["packed"]["compressed_bytes"] > 0
             and points["pack"]["pid"]
             == start["pid"]
