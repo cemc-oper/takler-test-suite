@@ -584,3 +584,16 @@ capabilities = ["full_monitor", "public_snapshot", "incremental_updates"]
 profiles = ["local"]
 status = "executable"
 entry = "cases/capacity/mixed_load/cap_007_monitor/case.py"
+
+[[cases]]
+id = "RCV-005"
+title = "文件外受理与终态核对"
+area = "recovery"
+category = "crash_windows"
+kind = "job"
+difficulty = "L4"
+roles = ["operator", "developer"]
+capabilities = ["recovery_evidence", "private_runs", "process_reconciliation", "restart"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/recovery/crash_windows/rcv_005_reconcile/case.py"

@@ -46,6 +46,14 @@ def describe(case):
 
 
 def execute(case, profile, runs_dir, transport="grpc", client="python", *, entry=None):
+    if "private_runs" in case.capabilities:
+        from ..recovery.inputs import private_root
+
+        try:
+            private_root(runs_dir)
+        except (EnvironmentBlocked, OSError) as exc:
+            print(f"RESULT=environment_blocked ({exc})")
+            return 1
     evidence = Evidence(runs_dir, case, profile)
     if profile == "local":
         evidence.report.update(client=client, transport=transport)

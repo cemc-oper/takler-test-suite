@@ -11,6 +11,9 @@ import time
 from uuid import uuid4
 
 from ..harness.runtime import require
+from ..harness.handoff import boot
+
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 
 
 def digest(value):
@@ -99,6 +102,7 @@ class Journal:
             document = dict(
                 format=1,
                 source=self.source,
+                boot_id=BOOT_ID.read_text().strip(),
                 scope=self.scope,
                 submitter=self.submitter,
                 fenced=fenced,
@@ -106,7 +110,9 @@ class Journal:
                 through=total,
                 pages=pages,
             )
-            document.update(revision=digest(document), observed_ns=time.time_ns())
+            document.update(
+                revision=digest(document), observed_ns=boot(), utc_ns=time.time_ns()
+            )
             publish(self.path, json.dumps(document, separators=(",", ":")).encode())
             return document
 
@@ -132,8 +138,10 @@ def read_history(
     require(not require_fence or data["fenced"] is True, "Producer not fenced")
     revision = data.pop("revision")
     require(
-        0 <= time.time_ns() - data.pop("observed_ns") <= 300 * 10**9, "Stale receipt"
+        data["boot_id"] == BOOT_ID.read_text().strip() and data.pop("utc_ns") > 0,
+        "Wrong boot or missing UTC",
     )
+    require(0 <= boot() - data.pop("observed_ns") <= 300 * 10**9, "Stale receipt")
     require(revision == digest(data), "Receipt digest differs")
     rows = []
     pages = data["pages"]

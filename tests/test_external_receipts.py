@@ -96,7 +96,11 @@ def test_independent_fault_detection(journal, target, mutation, reason):
             doc["revision"] = "a" * 64
         else:
             doc["revision"] = digest(
-                {k: v for k, v in doc.items() if k not in ("revision", "observed_ns")}
+                {
+                    k: v
+                    for k, v in doc.items()
+                    if k not in ("revision", "observed_ns", "utc_ns")
+                }
             )
         journal.path.write_text(json.dumps(doc))
         with pytest.raises(RunError, match=reason):

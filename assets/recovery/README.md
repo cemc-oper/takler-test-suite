@@ -35,7 +35,7 @@ includes the Linux boot ID, PID and kernel start tick.
 
 Each atomic replacement covers the whole history from sequence 1 through
 `through`. Even an empty history has a final page. A revision hashes compact,
-sorted, ASCII-escaped JSON without `observed_ns` and `revision`. The digest
+sorted, ASCII-escaped JSON without `observed_ns`, `utc_ns` and `revision`. The receipt age uses the current Linux boot ID and CLOCK_BOOTTIME in nanoseconds. UTC is diagnostic only. The digest
 detects drift. Ownership and a preconfigured private source establish trust.
 Only seal a snapshot with `fenced=True` once no old submitter can create
 another job. A new receipt invalidates this assertion. Tests deliberately
