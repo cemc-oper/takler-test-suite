@@ -1,0 +1,12 @@
+schema_version = 1
+name = "Recovery controls before enabling S5"
+
+[[groups]]
+name = "python-grpc"
+profile = "local"
+client = "python"
+transport = "grpc"
+cases = [
+    "RCV-001", "RCV-002", "RCV-003", "RCV-004", "EXE-002",
+    "EXE-003", "DEP-001", "TIM-001", "TIM-002",
+]

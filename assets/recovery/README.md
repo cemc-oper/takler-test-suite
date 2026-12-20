@@ -42,3 +42,32 @@ another job. A new receipt invalidates this assertion. Tests deliberately
 modify receipts, including resealed corruptions. The fixture keeps raw job
 birth, product, kernel exit and cleanup in a separate private directory.
 A cleanup exit supplies no terminal receipt. Never use production jobs here.
+
+## Recovery and handoff controls
+
+Use the suite from S5.1.8 for this comparison. Run with the isolated release
+interpreter after verifying it above. All child services must load the native
+library recorded in the release report. Keep the original control batch even
+if a case fails. Use fresh owner-only directories for repeats.
+
+```bash
+export PYTHONPATH=src
+"$OLD/env/bin/python" -B -c 'from takler_test_suite.recovery.controls import frozen, json; print(json.dumps(frozen(), indent=2))' > "$PRIVATE/inputs.json"
+"$OLD/env/bin/python" -B reproduce.py --selection selections/s4-recovery.toml --runs-dir "$PRIVATE/control" --workers 1
+"$OLD/env/bin/python" -B -m takler_test_suite.recovery.controls "$PRIVATE/control" "$PRIVATE/s4.json" > "$PRIVATE/audit.json"
+"$OLD/env/bin/python" -B -c 'import json, sys; assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))["inputs"]' "$PRIVATE/inputs.json" "$PRIVATE/audit.json"
+```
+
+`budget.toml` fixes the expected number of job identities, peak if asserted,
+and service exit codes in order. RCV-002 ends with an expected refusal and
+RCV-003 interrupts only the owned service. Check the audit separately from
+the scenario verdict. `old_peak_pass` applies the earlier polling test to
+the same samples, even when the kernel evidence narrows the interval. A
+null value means the original scenario had no peak requirement. A clock
+change or a sampling gap makes UTC timing inconclusive. A birth or exit
+that cannot be verified prevents the audit from passing.
+
+For capacity experiments, keep the limits in `budget.toml` and record the
+actual load, largest sample gap and cleanup separately for every window.
+The observation budgets are test limits. Operational loss and recovery
+time objectives remain open.
