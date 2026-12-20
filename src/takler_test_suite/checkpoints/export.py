@@ -1,23 +1,26 @@
 """Export aggregate metrics and same-round differences from verified trials."""
 
 from collections import defaultdict
+import csv
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 from ..harness.monitoring import matrix_tables as tables
 from ..harness.monitoring.evidence import require
-from ..harness.monitoring.matrix_export import delta, WINDOW_DELTA, READER_DELTA
-from .audit import compare_requests, requests, COMMON, WORKER, PREPARE, PUBLISH
+from ..harness.monitoring.matrix_export import (
+    delta,
+    WINDOW_DELTA,
+    READER_DELTA,
+    hex_value,
+    metadata,
+)
+from .audit import compare_requests, requests
+from . import timings
 from .plan import validate, workload, PAIRS
 from .readback import STAGES as READ_STAGES
 
-STAGES = " ".join(
-    (
-        COMMON,
-        WORKER,
-        PREPARE,
-        PUBLISH,
-        "index process_result ready_to_publish backup backup_replace inline",
-    )
-)
+STAGES = timings.STAGES
 CHANNEL_DELTA = "p50 p95 p99 p100 late_p99 rpc_p99 drain_ms"
 
 
@@ -25,6 +28,11 @@ def window(row, cell):
     result = row["result"]
     save = result["save"]
     record = tables.window(dict(row, end=row["finish"]), cell)
+    record.update(
+        tables.numbers(
+            row.get("watchdog", {}), "processes max_process reader_processes", "guard_"
+        )
+    )
     record.update(
         tables.numbers(result["commands"], "pending running cached", "command_")
     )
@@ -201,3 +209,46 @@ def project(spec, rows, roots):
                     )
                 )
     return result
+
+
+def export(spec, manifest, rows, roots, output):
+    """One verified export. No job values, paths, raw keys or opaque metadata."""
+    output = Path(output).resolve()
+    require(not output.exists(), "refusing to overwrite output")
+    data = project(spec, rows, roots)
+    for row in rows:
+        data["stages"].extend(timings.project(row, roots[row["run"]]))
+    env = manifest["environment"]
+    version_info = metadata(
+        dict(
+            manifest,
+            spec=dict(
+                manifest["spec"],
+                configuration="CAP-008",
+                inputs=spec["trials"][0]["plan"],
+            ),
+        ),
+        rows,
+    )
+    for field in ("case_sha256", "suite_sha256", "checkpoint_sha256", "catalog_sha256"):
+        version_info[field] = hex_value(env[field], 64)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as staging:
+        temp = Path(staging)
+        (temp / "build.json").write_text(
+            json.dumps(version_info, indent=2, allow_nan=False) + "\n"
+        )
+        for name, entries in data.items():
+            if not entries:
+                continue
+            with (temp / f"{name}.csv").open("x", newline="") as stream:
+                writer = csv.DictWriter(
+                    stream, fieldnames=list(entries[0]), lineterminator="\n"
+                )
+                writer.writeheader()
+                for row in entries:
+                    require(
+                        row.keys() == entries[0].keys(), "inconsistent export schema"
+                    )
+                    writer.writerow(row)
+        temp.rename(output)

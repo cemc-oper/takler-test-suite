@@ -67,7 +67,17 @@ def check(row):
     require(len(row["processes"]) <= LIMITS["max_owned_processes"], "owned processes")
 
 
-def launch(directory, env, *, timeout=900, case="CAP-007", initial=None, output=None):
+def launch(
+    directory,
+    env,
+    *,
+    timeout=900,
+    case="CAP-007",
+    initial=None,
+    output=None,
+    observe=None,
+    cleanup_seconds=150,
+):
     directory = directory.resolve()
     require(
         not directory.is_relative_to(ROOT),
@@ -106,10 +116,14 @@ def launch(directory, env, *, timeout=900, case="CAP-007", initial=None, output=
                 row = sample(directory, process.pid, initial)
                 row["index"] = index
                 index += 1
-                line = json.dumps(row) + "\n"
-                digest.update(line.encode())
-                stream.write(line)
-                stream.flush()
+                try:
+                    if observe is not None:
+                        observe(row)
+                finally:
+                    line = json.dumps(row) + "\n"
+                    digest.update(line.encode())
+                    stream.write(line)
+                    stream.flush()
                 check(row)
                 require(time.monotonic() < end, "window timeout")
                 try:
@@ -132,7 +146,7 @@ def launch(directory, env, *, timeout=900, case="CAP-007", initial=None, output=
             )
             process.send_signal(signal.SIGINT)
             try:
-                process.wait(timeout=150)
+                process.wait(timeout=cleanup_seconds)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)

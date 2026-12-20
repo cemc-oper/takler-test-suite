@@ -1,0 +1,15 @@
+# S5 engineering decision rules, frozen before formal measurements.
+schema = 1
+seed = 20261216
+warmups = 1
+trials = 3
+pairs = 15
+block_repeats = true
+save_groups = ["P02", "P04", "P06", "P08", "P10"]
+min_median_improvement = 0.10
+min_not_slower_per_group = 2
+max_latency_fraction = 0.10
+latency_floor_ms = 5
+max_peak_rss_fraction = 0.10
+require_complete_correctness = true
+require_all_absolute_limits = true

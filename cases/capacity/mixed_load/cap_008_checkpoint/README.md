@@ -23,3 +23,28 @@
 固定时只留不可变根、时间、序号和提交位置。服务发布版本时单独记录受测任务的实时值，避免从保存结果反推期望值。投放期间不遍历全部节点。停机后对冻结分片逐条计算摘要，每份文件分别启动新进程，在隔离副本中重建服务树。小树另查坏主回退。用尝试归属和在途任务独立计算 Limit 占用，核对原任务凭据和恢复新加的暂停。
 
 `commits.json`、`expected-*.json`、`readback-*.json` 和原始报告都留在私有目录。每个正式窗口按实际停止交接时刻计算主备覆盖。混合负载含 1,872 笔写入和 480 次执行端确认受理。Ping 和查询不计写入。逐项核对字段与服务版本，同一字段的早期确认单独保留。分别报告文件年龄、固定至发布的时间、主备取样间隔和最早未覆盖确认至中断的时间。回复未知单列，覆盖不明时只给可证下界。
+
+## 受保护批次
+
+在套件根目录运行。需要干净的服务和套件版本、标准库 INFO、已安装的配套原生包及带版本信息的 Go 探针。`RAW` 是本用户独占的仓库外目录。首次先查看计划，单独校准，每个批次使用新目录。
+
+```bash
+umask 077
+python="$PWD/.venv/bin/python"
+module=takler_test_suite.checkpoints.batch
+"$python" -B -m "$module"
+"$python" -B -m "$module" --execute --calibrate P04 --runs-dir "$RAW/pilot"
+"$python" -B -m "$module" --execute --runs-dir "$RAW/full"
+"$python" -B -m "$module" --verify --runs-dir "$RAW/full" --export "$RAW/summary"
+```
+
+每窗独立写入计划、版本、启动与退出回执、逐秒资源记录和清理结果。RSS 合计上限 8 GiB，每位读者 1.5 GiB，保留 4 GiB 可用内存和 20 GiB 磁盘，换出增长不超过 1 GiB。共享页可能重复计入，逐进程峰值不相加。连续采样间隔超过 3 秒或超过任一保护线时停止本批，保留原始记录。仅核对自有进程及其启动时间，清理预算为 30 秒。一次完整试验的总期限为 900 秒。原始资料和诊断日志留在私有目录。
+
+只有在相邻两窗之间中断、已完成前缀及环境重验一致时，才可在原命令上加 `--resume`。遇到缺失交集、不可解释的干扰或不完整观测，保留原批，按轮次补完整比较组。示例会在新目录执行第 2 轮的六个冷启动配置。
+
+```bash
+"$python" -B -m "$module" --execute --repeat 2 P08 --repeat-from "$RAW/full" --runs-dir "$RAW/repeat"
+"$python" -B -m "$module" --verify --runs-dir "$RAW/repeat" --export "$RAW/repeat-summary"
+```
+
+校准、预热及补测分开保留。`windows`、`readers`、`channels` 表记录逐窗值。`intersection` 按真正相交的请求编号匹配同轮对照。`stages` 的墙钟取相邻时间点之差，进程 CPU 及 I/O 只在同一进程内相减，线程 CPU 还需同一线程。跨进程交接段留空。`readbacks` 和 `uncovered` 记录全部选中文件和各笔未覆盖确认。命令返回 0 表示被测窗口全部通过，1 表示性能未达标，2 表示存在不可判记录。资源中止另留停止原因。
