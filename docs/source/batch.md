@@ -115,3 +115,25 @@ Ctrl+C 会将中断通知给本批仍在执行的子进程，让它们进入各�
 | `130` | 用户中断批量入口；总体结果为 `interrupted` |
 
 即使命令非零退出，也应先读取 `summary.json` 和各项报告，不要直接删除批量目录。
+
+## S5 交付复查
+
+使用同一套已安装入口和同一工作目录。准备上面的 Go、查询探针、orvix 和 takflow 后，先固定程序和输入摘要。预检覆盖 EXE-003、DEP-001、TIM-001、TIM-002、RCV-004 五项的 Python/gRPC，另用 Go/HTTP 复查前两项。完整批次保持原 5、32、9 分组。按顺序运行，等每一步退出后再运行下一步。
+
+```bash
+umask 077
+proof=$(mktemp -d)
+py="$PWD/.venv/bin/python"
+"$py" -B -m takler_test_suite.recovery.delivery freeze "$proof/release.json"
+"$py" -B reproduce.py --workers 1 --runs-dir "$proof/pre" \
+    --selection selections/s5-delivery-precheck.toml
+"$py" -B reproduce.py --workers 1 --runs-dir "$proof/wsl" \
+    --selection selections/wsl-delivery.toml
+"$py" -B -m takler_test_suite.recovery.delivery review \
+    "$proof/pre" "$proof/wsl" "$proof/release.json" "$proof/tables"
+```
+
+- 查看 `runs.csv` 的 `verdict` 列和 `exit` 列了解实际子进程结果。`legacy` 保留旧版轮询并发上界的独立判断。`polling_upper` 取启动时间刻度至轮询观测退出的区间。`kernel_upper` 还使用相同 PID 与启动刻度的 pidfd 退出证明。如果旧判不通过，即使第二组证据表明前序已退出，复核命令仍返回 1。
+- `handoffs.csv` 逐项列出串行交接关系，两批各 28 条。间隔为后一个脚本的启动下界减去前一个脚本的退出上界，单位纳秒。负数表示两个保守区间交叠，不能据此认定实际并发。脚本身份、前后关系和服务退出必须分别有证据。
+- 进程顺序按 `CLOCK_BOOTTIME` 复核。`utc_timing` 标为 `inconclusive` 时，不能用 UTC 时间差推断耗时。`clock_flags` 记录时钟跳变、倒退和采样缺口。无受控作业的运行不填这组字段。
+- 复核拒绝混批、目录替换、程序或输入改变、清理或退出证据不全。若发现原始失败，保留整批、原始命令和两种判据，另行调查。只有同一批 46 次均通过且证据完整时才能声称该选择通过。程序路径、凭据和进程原件只在私有目录保留。

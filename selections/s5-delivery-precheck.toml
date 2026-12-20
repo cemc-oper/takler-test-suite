@@ -1,0 +1,16 @@
+schema_version = 1
+name = "S5 affected WSL cases before the unchanged delivery selection"
+
+[[groups]]
+name = "python-grpc"
+profile = "local"
+client = "python"
+transport = "grpc"
+cases = ["EXE-003", "DEP-001", "TIM-001", "TIM-002", "RCV-004"]
+
+[[groups]]
+name = "go-http"
+profile = "local"
+client = "go"
+transport = "http"
+cases = ["EXE-003", "DEP-001"]
