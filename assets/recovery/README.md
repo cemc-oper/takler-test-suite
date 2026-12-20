@@ -22,3 +22,23 @@ checkpoint contains a single queued plain task and no credentials.
 Complete. Only the newly allocated attempt is substituted. The replay does
 not open listeners or submit jobs. The S4 resume result must never be used
 as the expected outcome for an unapproved S5 recovery.
+
+## Local acceptance journal
+
+The suite's `recovery.receipts.Journal` represents a single trusted local
+submitter in one business window. Set `scope` to a unique system, run time,
+time zone and iteration identifier. An execution belongs to one path within
+that scope and has a definition generation, attempt and submission ticket.
+Two independent acceptances for that business key require investigation.
+The job number is scoped to the submitter. The execution unit additionally
+includes the Linux boot ID, PID and kernel start tick.
+
+Each atomic replacement covers the whole history from sequence 1 through
+`through`. Even an empty history has a final page. A revision hashes compact,
+sorted, ASCII-escaped JSON without `observed_ns` and `revision`. The digest
+detects drift. Ownership and a preconfigured private source establish trust.
+Only seal a snapshot with `fenced=True` once no old submitter can create
+another job. A new receipt invalidates this assertion. Tests deliberately
+modify receipts, including resealed corruptions. The fixture keeps raw job
+birth, product, kernel exit and cleanup in a separate private directory.
+A cleanup exit supplies no terminal receipt. Never use production jobs here.

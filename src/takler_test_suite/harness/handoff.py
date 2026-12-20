@@ -9,6 +9,14 @@ import time
 from .runtime import require
 
 
+def process_identity(pid):
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    return int(fields[19]) if fields[0] not in {"Z", "X"} else None
+
+
 def boot():
     return time.clock_gettime_ns(time.CLOCK_BOOTTIME)
 

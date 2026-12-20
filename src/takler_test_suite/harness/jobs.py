@@ -11,17 +11,9 @@ from takler.core import Flow
 from takler.tasks.shell import ShellScriptTask
 
 from ..paths import ASSETS
-from .handoff import ExitWitness, clock_changes, clocks
+from .handoff import ExitWitness, clock_changes, clocks, process_identity
 from .online import snapshot, write_definition
 from .runtime import control_timeouts, require, wait_for
-
-
-def process_identity(pid):
-    try:
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    except (FileNotFoundError, ProcessLookupError):
-        return None
-    return int(fields[19]) if fields[0] not in {"Z", "X"} else None
 
 
 def peak(intervals, start, end):
