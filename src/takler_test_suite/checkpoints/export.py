@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import re
 from ..harness.monitoring import matrix_tables as tables
 from ..harness.monitoring.evidence import require
+from ..harness.monitoring.matrix_traffic import read
 from ..harness.monitoring.matrix_export import (
     delta,
     WINDOW_DELTA,
@@ -217,7 +218,11 @@ def export(spec, manifest, rows, roots, output):
     require(not output.exists(), "refusing to overwrite output")
     data = project(spec, rows, roots)
     for row in rows:
-        data["stages"].extend(timings.project(row, roots[row["run"]]))
+        root = roots[row["run"]]
+        data["stages"].extend(timings.project(row, root))
+        if row["item"]["offset"] is not None:
+            events = read(root, "checkpoint")["trace"]["events"]
+            data["costs"].append(dict(**tables.header(row), **timings.costs(events)))
     env = manifest["environment"]
     version_info = metadata(
         dict(

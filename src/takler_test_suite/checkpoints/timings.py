@@ -82,3 +82,36 @@ def project(row, root):
         data = read(root, "readback-" + name)
         for metric in cuts(data["trace"]["events"], RESTORE.split()):
             yield dict(**tag, operation=name, sequence=data["sequence"], **metric)
+
+
+def costs(events):
+    """CPU and block counters through publication, including other service activity.
+
+    A window starts a fresh worker. Its last point is preparation, so worker
+    teardown and the cost of returning the result are outside these totals.
+    """
+    points = {e["stage"]: e for e in events if e["sequence"] == 1}
+    a, b = points["request"], points["published"]
+    worker = points["prepared"]
+    require(
+        points["process_pool"]["cold"] is True
+        and a["pid"] == b["pid"] != worker["pid"]
+        and a["raw_ns"] < worker["raw_ns"] < b["raw_ns"],
+        "not a cold preparation",
+    )
+    out = dict(
+        request_to_publish_ms=(b["raw_ns"] - a["raw_ns"]) / 1e6,
+        fixed_to_publish_ms=(b["raw_ns"] - points["pinned"]["raw_ns"]) / 1e6,
+    )
+    for label, field, unit in (
+        ("cpu_ms", "process_cpu_ns", 1e6),
+        ("input_blocks", "input_blocks", 1),
+        ("output_blocks", "output_blocks", 1),
+    ):
+        service = (b[field] - a[field]) / unit
+        prepared = worker[field] / unit
+        require(service >= 0 and prepared >= 0, "invalid process counters")
+        out["service_" + label] = service
+        out["worker_" + label] = prepared
+        out["combined_" + label] = service + prepared
+    return out
