@@ -40,8 +40,17 @@ class Saves:
     def __init__(self, scheduler, root, offset, paths=(), *, monitor=None):
         self.root = root
         self.offset = offset
+        selection = root / "validation.json"
+        options = {}
+        if selection.is_file():
+            policy = json.loads(selection.read_bytes())["policy"]
+            require(policy in ("python", "reuse"), "unknown checkpoint policy")
+            options["validation"] = policy
         self.manager = RecordedWriter(
-            scheduler.bunch, root / "state.check", trace=CheckpointTrace(root.name)
+            scheduler.bunch,
+            root / "state.check",
+            trace=CheckpointTrace(root.name),
+            **options,
         )
         scheduler.checkpoint_manager = self.manager
         self.manager.observe(scheduler, paths)

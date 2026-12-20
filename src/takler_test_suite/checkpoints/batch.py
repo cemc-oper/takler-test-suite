@@ -24,8 +24,8 @@ from ..replay.environment import source_digest
 from . import audit, plan, safety
 
 
-def candidate(root):
-    env = machine(root)
+def candidate(root, suite_tree=None):
+    env = machine(root) if suite_tree is None else machine(root, suite_tree=suite_tree)
     return dict(
         **env,
         checkpoint_sha256=source_digest(Path(__file__).parent),
@@ -87,7 +87,19 @@ def validate(spec, rows, *, partial=False):
 
 def launch(root, item, manifest):
     environment = manifest["environment"]
-    require(candidate(root) == environment, "changed candidate")
+
+    def current():
+        tree = environment.get("suite_tree")
+        return candidate(root, tree) if tree else candidate(root)
+
+    config = {"SCENARIO_CHECKPOINT": item["id"]}
+    if "policy" in manifest:
+        config["SCENARIO_CHECKPOINT_VALIDATION"] = manifest["policy"]
+    else:
+        require(
+            not os.environ.get("SCENARIO_CHECKPOINT_VALIDATION"), "undeclared policy"
+        )
+    require(current() == environment, "changed candidate")
     directory = group(root, item)
     budget = manifest["spec"]["budget"]
     record = dict(item=item, start=stamp(), environment=fingerprint(environment))
@@ -98,7 +110,7 @@ def launch(root, item, manifest):
             with (root / f"{directory.name}.log").open("xb") as output:
                 code = guard.launch(
                     directory,
-                    {"SCENARIO_CHECKPOINT": item["id"]},
+                    config,
                     case="CAP-008",
                     timeout=budget["trial_seconds"],
                     initial=manifest["memory"],
@@ -111,7 +123,7 @@ def launch(root, item, manifest):
             record["cleared"] = monitor.cleanup()
         record["code"] = code
         persist(directory / "exit.json", record)
-        require(candidate(root) == environment, "changed candidate")
+        require(current() == environment, "changed candidate")
     except BaseException as exc:
         persist(
             root / "stopped.json",

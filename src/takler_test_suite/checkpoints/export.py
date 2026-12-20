@@ -237,6 +237,8 @@ def export(spec, manifest, rows, roots, output):
     )
     for field in ("case_sha256", "suite_sha256", "checkpoint_sha256", "catalog_sha256"):
         version_info[field] = hex_value(env[field], 64)
+    if "suite_tree" in env:
+        version_info["suite_tree"] = hex_value(env["suite_tree"], 40)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as staging:
         temp = Path(staging)

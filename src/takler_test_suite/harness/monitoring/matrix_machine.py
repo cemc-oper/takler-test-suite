@@ -54,19 +54,32 @@ def go_build():
     )
 
 
-def machine(root):
+def machine(root, *, suite_tree=None):
     path = root if root.exists() else root.parent
     require(
         not root.is_relative_to(Path(takler.__file__).resolve().parents[2]),
         "use a directory outside the service checkout",
     )
     base = environment()
+    if suite_tree is not None:
+        # Bind a staged test harness to its exact Git tree before the first
+        # trial. Preserve the dirty bit and parent revision in the manifest.
+        require(
+            re.fullmatch("[0-9a-f]{40}", suite_tree)
+            and command("git", "-C", str(ROOT), "write-tree") == suite_tree
+            and not command("git", "-C", str(ROOT), "diff", "--name-only")
+            and not command(
+                "git", "-C", str(ROOT), "ls-files", "--others", "--exclude-standard"
+            ),
+            "suite tree changed",
+        )
+        base["suite_tree"] = suite_tree
     require(
         base["logging_backend"] == dict(name="StdlibBackend", loguru=None)
         and base["clock"] == CONFIG["clock"]
         and base["suite"]
         and base["takler"]
-        and not base["suite"]["dirty"]
+        and (suite_tree is not None or not base["suite"]["dirty"])
         and not base["takler"]["dirty"],
         "run against two clean checkouts and the standard logging backend",
     )

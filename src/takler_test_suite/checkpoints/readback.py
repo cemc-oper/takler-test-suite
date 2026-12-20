@@ -79,6 +79,15 @@ def verify(root, mode):
             m.query_scheduler = scheduler
             start = monotonic_ns()
             require(m.restore(), "empty recovery")
+            complete = monotonic_ns()
+            status = scheduler.run_request_server_status(None)
+            held = (
+                status.status == "halted"
+                and "recovery" in status.halt_causes
+                and status.restore_summary["source"] == source
+                and status.restore_summary["in_flight_count"] == result["in_flight"]
+            )
+            require(held, "restore status unavailable")
             loaded = monotonic_ns()
             require(
                 m.recovery_source.source == source
@@ -106,6 +115,8 @@ def verify(root, mode):
         begin=begin,
         start=start,
         loaded=loaded,
+        restored=complete,
+        held=held,
         end=monotonic_ns(),
         rss=getrusage(RUSAGE_SELF).ru_maxrss * 1024,
         trace=trace,

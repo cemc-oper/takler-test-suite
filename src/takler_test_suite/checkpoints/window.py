@@ -1,6 +1,7 @@
 """Use the original CAP-007 readers, workload and comparison in separate processes."""
 
 import asyncio
+import os
 
 from takler.core import Bunch
 from takler.server.scheduler import Scheduler
@@ -35,6 +36,9 @@ class ObservationWithSave(Observation):
 async def run(evidence, name):
     cell, plan = cells()[name], workload()
     prerequisites(cell)
+    if policy := os.environ.get("SCENARIO_CHECKPOINT_VALIDATION"):
+        require(policy in ("python", "reuse"), "unknown implementation")
+        evidence.write_json("validation.json", dict(policy=policy))
     evidence.write_json("matrix.json", cell)
     evidence.write_json("plan.json", plan)
     observer = ObservationWithSave(evidence, cell, plan)
