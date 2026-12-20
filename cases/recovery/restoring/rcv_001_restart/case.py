@@ -6,6 +6,7 @@
 """
 
 from takler_test_suite.harness.jobs import Jobs
+from takler_test_suite.recovery import observed
 from takler_test_suite.harness.recovery import (
     checkpoint,
     external,
@@ -35,6 +36,10 @@ def build_flow(jobs):
     return flow
 
 
+def prepare(evidence, service):
+    observed.prepare(evidence, service)
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
         flow = build_flow(jobs)
@@ -45,7 +50,9 @@ def run(evidence, service):
         first = jobs.phase(
             "first-active", {finished: "active", inflight: "active", waiting: "queued"}
         )
+        observed.active(jobs, first, finished, inflight)
         finished_key = jobs.action(first, finished, "success")
+        observed.finished(jobs, finished_key)
         states = {finished: "complete", inflight: "active", waiting: "queued"}
         before = jobs.phase("before-stop", states)
         jobs.usage(before, "/restart", [inflight])
@@ -66,6 +73,7 @@ def run(evidence, service):
             "External fixture did not survive the clean service stop",
         )
 
+        observed.fence(jobs)
         service.start()
         recovered(evidence, service, reference)
         restored = jobs.phase("restored", states)
@@ -86,6 +94,8 @@ def run(evidence, service):
             halted["halt_causes"] == ["recovery"], "Child report cleared recovery halt"
         )
 
+        observed.finished(jobs, inflight_key)
+        observed.confirm(service)
         resume_at = timestamp()
         service.client("server-resume")
         active = jobs.phase("resumed-waiting", {waiting: "active"})

@@ -127,6 +127,9 @@ class LocalService:
             else self.bin / "takler-client-py"
         )
         self.security = {}
+        self.recovery = None
+        self.expect_recovery = False
+        self.server_script = None
         home = self.directory / "home"
         home.mkdir()
         self.env = {
@@ -209,18 +212,21 @@ class LocalService:
                     "checkpoint": {
                         "file": str(self.checkpoint),
                         "interval": self.checkpoint_interval,
+                        **({"expect_recovery": True} if self.expect_recovery else {}),
                     },
+                    **({"recovery": self.recovery} if self.recovery else {}),
                     "security": self.security,
                 },
                 indent=2,
             )
             + "\n"
         )
-        argv = [
-            str(self.bin / "takler-server"),
-            "--config",
-            str(self.config),
-        ]
+        argv = (
+            [sys.executable, "-IB", str(self.server_script)]
+            if self.server_script
+            else [str(self.bin / "takler-server")]
+        )
+        argv.extend(("--config", str(self.config)))
         self.generation += 1
         self.expected_returncode = 1 if expect_rejection else 0
         log_name = (

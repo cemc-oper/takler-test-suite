@@ -2,11 +2,15 @@
 
 from dataclasses import replace
 from pathlib import Path
+import json
+import os
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from takler.protocol.error_code import error_name_for_code
 
 from ..harness.control import batch
+from ..recovery import observed
 from ..harness.jobs import Jobs, process_identity
 from ..harness.loader import load_entry
 from ..harness.runner import execute
@@ -28,6 +32,7 @@ def prepare(evidence, service):
     service.fixture = load_entry(FIXTURE)
     service.orvix = service.fixture.record_orvix_version(evidence)
     processes.adopt(service)
+    observed.prepare(evidence, service)
 
 
 def _held(view, attempt):
@@ -106,6 +111,7 @@ def _before(jobs, records):
         attempt = view.get(WORKER).attempt_id
         _held(view, attempt)
         external = _receipt(jobs, view, attempt)
+        observed.started(jobs, WORKER, binding.definition_generation, attempt)
         item = records.see(
             "unknown", view, WORKER, "submitted", "submission_unknown", receipt=external
         )
@@ -203,8 +209,17 @@ def _after(jobs, records, binding, attempt, external):
             and confirmed.service["status"] == "halted",
             "Init rebound the job or released recovery",
         )
-        duplicate = client.init(WORKER, pid, attempt)
-        conflict = client.init(WORKER, "conflicting", attempt)
+        # Replay the original report with the restored child binding, never
+        # with an operator credential standing in for the job password.
+        binding_record = json.loads(service.checkpoint.read_bytes())["secrets"][
+            "job_passwords"
+        ][WORKER]
+        require(
+            binding_record["attempt_id"] == attempt, "Changed child credential binding"
+        )
+        with patch.dict(os.environ, {"TAKLER_PASS": binding_record["password"]}):
+            duplicate = client.init(WORKER, pid, attempt)
+            conflict = client.init(WORKER, "conflicting", attempt)
         same = reader.refresh(5)
         require(
             duplicate.flag == 0
@@ -222,6 +237,7 @@ def _after(jobs, records, binding, attempt, external):
             candidate="conflicting",
             refusal="zombie",
         )
+        observed.confirm(service)
         service.client("server-resume")
         final_active = reader.refresh(5)
         require(final_active.service["status"] == "running", "Service did not resume")
@@ -258,6 +274,7 @@ def run(evidence, service):
         evidence.write_json(
             "checkpoint-handoff.json", dict(sha256=digest(service.checkpoint))
         )
+        observed.fence(jobs)
         service.start()
         _after(jobs, records, binding, attempt, external)
     service.stop()
@@ -282,7 +299,7 @@ def run(evidence, service):
 def handoff(root, kind):
     entry = SimpleNamespace(prepare=prepare, run=run, cleanup=processes.cleanup)
     code = execute(
-        SimpleNamespace(id="WAIT"),
+        SimpleNamespace(id="WAIT", capabilities=("private_runs",)),
         "local",
         root,
         kind,

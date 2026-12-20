@@ -46,7 +46,7 @@ def describe(case):
 
 
 def execute(case, profile, runs_dir, transport="grpc", client="python", *, entry=None):
-    if "private_runs" in case.capabilities:
+    if "private_runs" in getattr(case, "capabilities", ()):
         from ..recovery.inputs import private_root
 
         try:

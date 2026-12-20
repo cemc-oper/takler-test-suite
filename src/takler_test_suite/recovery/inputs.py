@@ -52,7 +52,12 @@ def private_root(root):
 def selection(config, client, transport):
     if (client, transport) not in {("python", "grpc"), ("go", "http")}:
         raise EnvironmentBlocked("Use Python/gRPC or Go/HTTP for recovery")
-    if config not in {"baseline"}:
+    if config not in {
+        "baseline",
+        "matrix",
+        "boundaries",
+        *(row["id"] for row in matrix()),
+    }:
         raise EnvironmentBlocked("Unknown recovery selection")
     return config
 
@@ -87,7 +92,16 @@ def install(directory, source, current, older=None):
 class Source:
     """A stopped scheduler loop and a real service checkpoint implementation."""
 
-    def __init__(self, directory, port, *, include_a=True, competitor=None):
+    def __init__(
+        self,
+        directory,
+        port,
+        *,
+        include_a=True,
+        competitor=None,
+        jobs=None,
+        finished=False,
+    ):
         from takler.server import TaklerServer
 
         self.path = directory / "source.check"
@@ -95,7 +109,7 @@ class Source:
             host="127.0.0.1", port=port, checkpoint_file=self.path
         )
         self.manager = self.server.checkpoint_manager
-        self.owner = self.server.add_flow("source")
+        self.owner = self.server.add_flow(jobs.flow("source") if jobs else "source")
         self.limit = self.owner.add_limit("work", 1)
         self.other = self.server.add_flow("other")
         if include_a:
@@ -103,7 +117,13 @@ class Source:
             self.a.add_in_limit("work")
             self.a.add_event("ready")
             self.a.add_meter("step", 0, 10)
-        self.b = self.owner.add_task(competitor if competitor is not None else "b")
+        if finished:
+            self.finished = self.owner.add_task("finished")
+        self.b = (
+            jobs.task(self.owner, "b")
+            if jobs
+            else self.owner.add_task(competitor if competitor is not None else "b")
+        )
         self.b.add_in_limit("work")
         self.other.add_task("competitor").add_in_limit("work", node_path="/source")
         self.owner.begin()

@@ -11,6 +11,8 @@
 3. 确认 primary_only 节点不存在、seed 的完成身份不变，且恢复前没有改写输入文件。
 4. 在 `reject/` 中同时放置损坏主备，要求服务以状态 1 拒绝启动、ping 以连接状态 4 失败，且损坏字节保持不变。
 
+S5 在第一次恢复后先核准，再显式恢复。第二次停机后的备份须逐字节等于第一次核准时发布的快照。回退后清单须指出文件里缺少 primary_only 定义。S4 仍按第一代原文件核对备份。
+
 ## 关键证据
 
 - `first.checkpoint.json`、`second.checkpoint.json`、`first-backup.checkpoint.json` 记录各代公开状态和保存时间。

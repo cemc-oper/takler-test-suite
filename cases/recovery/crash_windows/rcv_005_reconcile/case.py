@@ -1,7 +1,7 @@
 """RCV-005：文件外受理与终态核对。
 
 独立受理记录须能发现排队快照漏掉的真实作业，以及活动快照未记下的真实终态。
-基线只读取隔离副本，禁止放行旧服务，受保护恢复另行验收。
+基线不放行旧服务。矩阵在核准后显式恢复，保存边界使用自有进程和提交屏障。
 """
 
 import hashlib
@@ -16,6 +16,10 @@ def prepare(evidence, service):
         service.client_kind,
         service.transport,
     )
+    if service.recovery_selection != "baseline":
+        from takler_test_suite.harness.security import secure
+
+        secure(evidence, service)
     evidence.write_json(
         "recovery-plan.json",
         dict(
@@ -28,9 +32,18 @@ def prepare(evidence, service):
 
 
 def run(evidence, service):
-    from takler_test_suite.recovery.baseline_case import run_baseline
+    if service.recovery_selection == "baseline":
+        from takler_test_suite.recovery.baseline_case import run_baseline
 
-    run_baseline(evidence, service)
+        run_baseline(evidence, service)
+    elif service.recovery_selection == "boundaries":
+        from takler_test_suite.recovery.boundaries import run_boundaries
+
+        run_boundaries(evidence, service)
+    else:
+        from takler_test_suite.recovery.matrix import run_matrix
+
+        run_matrix(evidence, service)
 
 
 if __name__ == "__main__":

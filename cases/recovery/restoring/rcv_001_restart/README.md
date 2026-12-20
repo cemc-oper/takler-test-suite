@@ -12,6 +12,8 @@
 4. 让原 inflight child 回报完成，确认恢复暂停仍阻止 waiting。
 5. 显式 `server-resume` 后 waiting 才提交，最终所有任务完成且令牌释放。
 
+S5 使用独立脚本和进程见证生成收据，提前恢复必须返回 33。核准落盘后仍暂停，随后显式恢复。S4 保留原先的直接恢复分支。
+
 ## 关键证据
 
 - `first-active.json`、`before-stop.json`、`restored.json`、`child-completed-while-halted.json`、`resumed-waiting.json`、`final.json` 保存各阶段快照。

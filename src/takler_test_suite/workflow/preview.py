@@ -264,6 +264,7 @@ def reader_client(service):
         host="127.0.0.1",
         port=service.port,
         transport_name=service.transport,
+        secret_file=getattr(service, "env", {}).get("TAKLER_SECRET_FILE"),
         retry_window=0,
         single_timeout=5,
     )
