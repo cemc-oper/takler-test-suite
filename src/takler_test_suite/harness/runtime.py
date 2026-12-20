@@ -163,8 +163,18 @@ class LocalService:
             ) from exc
 
     def _owns_listener(self, lines):
-        return bool(lines) and all(
-            re.findall(r"pid=(\d+),", line) == [str(self.process.pid)] for line in lines
+        # ss collects process and socket information separately. A new socket
+        # may be listed with no owner yet. Never ping an unverified endpoint.
+        owners = [re.findall(r"pid=(\d+),", line) for line in lines]
+        if any(pids and pids != [str(self.process.pid)] for pids in owners):
+            raise RunError(f"Listener ownership mismatch on port {self.port}")
+        return (
+            bool(lines)
+            and all(owners)
+            and all(
+                any(re.search(rf":{port}\s", line) for line in lines)
+                for port in self.ports
+            )
         )
 
     def start(self, *, expect_rejection=False):
@@ -302,9 +312,7 @@ class LocalService:
                     f"Service exited during startup ({self.process.returncode})"
                 )
             lines = self._listeners()
-            if lines and not self._owns_listener(lines):
-                raise RunError(f"Listener ownership mismatch on port {self.port}")
-            if lines:
+            if self._owns_listener(lines):
                 result = self.client("ping", allow_failure=True)
                 if result.returncode:
                     (self.directory / "readiness-error.log").write_text(

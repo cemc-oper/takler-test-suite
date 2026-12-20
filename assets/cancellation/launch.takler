@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+export TAKLER_NAME="{{ TAKLER_NAME }}"
+export TAKLER_PASS="{{ TAKLER_PASS }}"
+export TAKLER_ATTEMPT_ID="{{ TAKLER_ATTEMPT_ID }}"
+exec {{ SCENARIO_PY }} -IB {{ SCENARIO_SPOOL }} {{ SCENARIO_ROOT }}

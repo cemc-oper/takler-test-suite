@@ -495,6 +495,19 @@ status = "executable"
 entry = "cases/execution/submission/exe_004_forecast/case.py"
 
 [[cases]]
+id = "EXE-005"
+title = "受控取消、作业退出与跨流程名额"
+area = "execution"
+category = "submission"
+kind = "job"
+difficulty = "L4"
+roles = ["operator", "developer"]
+capabilities = ["controlled_cancellation", "private_runs", "child_identity", "recovery_evidence"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/execution/submission/exe_005_cancel/case.py"
+
+[[cases]]
 id = "CAP-001"
 title = "大树与宽字段查询"
 area = "capacity"

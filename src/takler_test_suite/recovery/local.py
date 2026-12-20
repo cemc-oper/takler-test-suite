@@ -87,7 +87,7 @@ class Job:
 
 
 @contextmanager
-def submit(journal, target):
+def submit(journal, target, *, worker=None, env=None):
     # The operation is durable before the fixture accepts a job. A failed
     # handshake intentionally leaves an intent for the recovery check.
     require(
@@ -99,7 +99,13 @@ def submit(journal, target):
     directory.mkdir(mode=0o700)
     journal.append(target, "intent", proof=target.ticket)
     process = subprocess.Popen(
-        [sys.executable, "-IB", str(ASSETS / "recovery/worker.py"), target.attempt],
+        [
+            sys.executable,
+            "-IB",
+            str(worker or ASSETS / "recovery/worker.py"),
+            target.attempt,
+        ],
+        env=env,
         text=True,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
