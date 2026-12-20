@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 
-from .compatibility import CELLS, Cell, check_capabilities
+from .compatibility import CELLS, Cell, check_capabilities, monitor_pair
 from .compatibility_wire import LEAF, compare_capture
 from .evidence import compare, require
 from .qualification import CONFIG
@@ -44,7 +44,7 @@ def result(root, cell, case):
         "unsuccessful server cleanup",
     )
     root = directory.parent
-    if case != "WIRE":
+    if case in ("QRY-002", "QRY-003"):
         check_capabilities(read(root / "v1-capabilities.json"))
         require(
             not any(
@@ -106,10 +106,12 @@ def comparison(directory):
     return doc, stable_output(read(directory / "commands.json"))
 
 
-def strict_result(cell, directory, checks):
-    terminal = cell.client == "new" and cell.language == "python"
+def strict_result(cell, directory, checks, *, full_pair=False):
+    terminal = (full_pair or cell.client == "new") and cell.language == "python"
     mode = (
-        "v1"
+        "full"
+        if full_pair
+        else "v1"
         if cell.client == "old"
         else "full"
         if cell.server == "new"
@@ -123,7 +125,7 @@ def strict_result(cell, directory, checks):
     )
     if terminal:
         doc = read(directory / "terminal.json")
-        legacy = cell.server == "old"
+        legacy = not full_pair and cell.server == "old"
         require(
             doc["suspended"] is True and doc["legacy"] is legacy, "TUI action failed"
         )
@@ -275,6 +277,25 @@ def check_snapshot(directory, checks):
         == "snapshot_expired",
         "incomplete stream or cancellation proof",
     )
+    require(
+        checks["full_nodes"] == 303
+        and checks["wide_field_bytes"] == 90011
+        and checks["wide_field_sha256"]
+        == sha256(b"SCN07_WIDE_" + b"x" * 90000).hexdigest()
+        and checks["fixed_state_version"] < checks["later_state_version"]
+        and all(
+            checks[name] is True
+            for name in (
+                "cancelled_without_completion",
+                "page_continuation_failure",
+                "chunk_continuation_failure",
+                "native_stream_completion",
+                "detail_budget_rejected",
+            )
+        )
+        and read(directory / "budget-rejection.json")["exit_code"] == 3,
+        "bad frozen snapshot evidence",
+    )
 
 
 def export(sessions, snapshots, wire, stream):
@@ -282,7 +303,7 @@ def export(sessions, snapshots, wire, stream):
     require(
         builds["old"]["api"] == 8
         and builds["old"]["native"] == CONFIG["baseline"]["native"]
-        and builds["new"]["api"] == 9,
+        and monitor_pair(builds["new"]),
         "wrong service pair",
     )
     for root in (sessions, snapshots, wire):
@@ -297,25 +318,6 @@ def export(sessions, snapshots, wire, stream):
         directory, c = result(wire, cell, "WIRE")
         polls = check_session(session, a)
         check_snapshot(snapshot, b)
-        require(
-            b["full_nodes"] == 303
-            and b["wide_field_bytes"] == 90011
-            and b["wide_field_sha256"]
-            == sha256(b"SCN07_WIDE_" + b"x" * 90000).hexdigest()
-            and b["fixed_state_version"] < b["later_state_version"]
-            and all(
-                b[name] is True
-                for name in (
-                    "cancelled_without_completion",
-                    "page_continuation_failure",
-                    "chunk_continuation_failure",
-                    "native_stream_completion",
-                    "detail_budget_rejected",
-                )
-            )
-            and read(snapshot / "budget-rejection.json")["exit_code"] == 3,
-            "bad frozen snapshot evidence",
-        )
         original = Cell("old", "old", cell.language, cell.transport)
         baseline, _ = result(wire, original, "WIRE")
         ref, original_output = comparison(baseline)

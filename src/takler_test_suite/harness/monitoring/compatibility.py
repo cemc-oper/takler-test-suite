@@ -67,10 +67,20 @@ print(json.dumps(dict(
     source=str(source), service=checksum(source/'server'/'cli.py'),
     client=checksum(source/'client'/'service_client.py'),
     monitor=hasattr(TaklerServiceClient, 'open_monitor'),
+    recovery=hasattr(TaklerServiceClient, 'recovery'),
     native=checksum(binary), api=native.SERVICE_API,
     distribution=importlib.metadata.version("takler-core-native"),
 )))
 """
+
+
+def monitor_pair(info):
+    """Accept the two measured monitor releases, including historical S4 reports."""
+    return info["monitor"] is True and (
+        info["api"],
+        info["distribution"],
+        info.get("recovery", False),
+    ) in ((9, "0.1.4", False), (10, "0.1.5", True))
 
 
 def identify(binary, version):
@@ -84,7 +94,7 @@ def identify(binary, version):
         for key in ("api", "native"):
             require(info[key] == CONFIG["baseline"][key], "legacy native build changed")
     else:
-        require(info["api"] == 9, "wrong candidate native API")
+        require(monitor_pair(info), "wrong candidate native API")
     return info
 
 
@@ -140,7 +150,7 @@ def audit(service):
     ]
 
 
-def configure(service, cell, tools):
+def configure(service, cell, tools, *, tls=False):
     # The harness owns the fixture writer. The server, CLI, job callbacks and
     # probe use explicit executable paths and fresh, non-inheriting environments.
     service.bin = tools[cell.server]["python"].parent
@@ -154,7 +164,7 @@ def configure(service, cell, tools):
     os.environ["SCENARIO_GO_PROBE"] = str(client["probe"])
     service.env["PATH"] = f"{client['python'].parent}:/usr/bin:/bin"
     service.env["PYTHONDONTWRITEBYTECODE"] = "1"
-    secure(service.evidence, service)
+    secure(service.evidence, service, tls=tls)
 
 
 def check_capabilities(doc):

@@ -119,16 +119,18 @@ def compare_capture(path, reference, row):
     require(records == ["/", SCOPE, LEAF, SCOPE + "/second"], "tree order")
 
 
-def strict(evidence, service, cell, tools):
+def strict(evidence, service, cell, tools, *, legacy=None):
+    if legacy is None:
+        legacy = cell.server == "old"
     directory = evidence.directory / "strict"
     with Reader(
         directory,
         service.port,
         cell.transport,
         service.env,
-        go=tools["new"]["monitor"] if cell.language == "go" else None,
+        go=tools[cell.client]["monitor"] if cell.language == "go" else None,
     ) as reader:
-        if cell.server == "old":
+        if legacy:
             row = reader.state("unsupported")
             require(
                 row["legacy"]
