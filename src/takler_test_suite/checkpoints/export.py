@@ -1,11 +1,13 @@
 """Export aggregate metrics and same-round differences from verified trials."""
 
 from collections import defaultdict
+import re
 from ..harness.monitoring import matrix_tables as tables
 from ..harness.monitoring.evidence import require
 from ..harness.monitoring.matrix_export import delta, WINDOW_DELTA, READER_DELTA
 from .audit import compare_requests, requests, COMMON, WORKER, PREPARE, PUBLISH
 from .plan import validate, workload, PAIRS
+from .readback import STAGES as READ_STAGES
 
 STAGES = " ".join(
     (
@@ -70,6 +72,50 @@ def split(left, right, sample, control):
             yield data
 
 
+def recoveries(row):
+    result = row["result"]
+    for mode, q in result.get("readback", {}).items():
+        tables.allowed(mode, {"primary", "backup"})
+        horizon = result["coverage"]
+        group = horizon["files"][mode]
+        tag = dict(**tables.header(row), source=mode)
+        yield (
+            "readbacks",
+            dict(
+                **tag,
+                **tables.numbers(
+                    q, "sequence nodes in_flight limits tokens tracked rss ms total_ms"
+                ),
+                **tables.numbers(q["stages_ms"], READ_STAGES, "stage_"),
+                **tables.numbers(
+                    group,
+                    "confirmed covered superseded uncovered unknown_replies unknown_coverage rejected unsent reply_after_cut exposure_ms lower_ms age_ms",
+                ),
+                gap_ms=tables.scalar(horizon["gap_ms"]),
+            ),
+        )
+        for op in group["missing"]:
+            require(
+                re.fullmatch(
+                    r"(?:s|a)/[0-9]+|e/[0-9]+/(?:init|done)|t/(?:meter|alter_add_variable)/[0-9]+",
+                    op["id"],
+                ),
+                "unregistered operation",
+            )
+            yield (
+                "uncovered",
+                dict(
+                    **tag,
+                    operation=op["id"],
+                    category=tables.allowed(
+                        op["category"], tables.CHANNELS | {"submission"}
+                    ),
+                    revision=tables.scalar(op["revision"]),
+                    age_ms=tables.scalar((horizon["fault"] - op["ack"]) / 1e6),
+                ),
+            )
+
+
 def project(spec, rows, roots):
     """Call after independent replay. Never trust previously exported deltas."""
     index = validate(spec, rows)
@@ -92,7 +138,7 @@ def project(spec, rows, roots):
             )
             result["readers"].append(record)
             current["readers"][name] = record
-        for fn in (tables.traffic, tables.interference):
+        for fn in (tables.traffic, tables.interference, recoveries):
             for table, record in fn(row):
                 result[table].append(record)
                 if table == "channels":

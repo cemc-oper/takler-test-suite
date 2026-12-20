@@ -9,13 +9,14 @@ import socket
 import stat
 import sys
 
-from takler.server.checkpoint import CheckpointManager, CheckpointTrace
+from takler.server.checkpoint import CheckpointTrace
 from takler.tasks.shell.shell_runner import command_budget
 
 from ..full_monitor.matrix_peer import Trace
 from ..harness.monitoring.evidence import require
 from ..replay.clock import monotonic_ns, sleep_until
 from ..schedule.peer import serve
+from .ledger import RecordedWriter
 
 
 def identify(path):
@@ -36,14 +37,24 @@ def identify(path):
 
 
 class Saves:
-    def __init__(self, scheduler, root, offset):
+    def __init__(self, scheduler, root, offset, paths=(), *, monitor=None):
         self.root = root
         self.offset = offset
-        self.manager = CheckpointManager(
+        self.manager = RecordedWriter(
             scheduler.bunch, root / "state.check", trace=CheckpointTrace(root.name)
         )
         scheduler.checkpoint_manager = self.manager
-        self.manager.query_scheduler = scheduler
+        self.manager.observe(scheduler, paths)
+        if monitor is None:
+            scheduler.version_store.on_publish = self.manager.record
+        else:
+            publish = monitor.publish
+
+            def observed(version, hints):
+                self.manager.record(version, hints)
+                publish(version, hints)
+
+            monitor.publish = observed
         self.task = None
         self.zero = None
         self.row = None
@@ -92,13 +103,20 @@ class Saves:
             self.row = data
             (self.root / "checkpoint.json").write_text(json.dumps(data))
         require(ok and (not self.task or data["window"]["ok"]), "checkpoint failed")
+        await asyncio.to_thread(m.seal, self.root)
         return dict(success=True, saves=m._next_sequence, stop=start)
 
 
 class Peer(Trace):
     def install(self, scheduler, ready):
         super().install(scheduler, ready)
-        self.saves = Saves(scheduler, Path.cwd(), self.cell["offset"])
+        self.saves = Saves(
+            scheduler,
+            Path.cwd(),
+            self.cell["offset"],
+            [*ready["paths"], ready["marker"]],
+            monitor=self.service,
+        )
         self.capacity = []
 
     def resource_sample(self):

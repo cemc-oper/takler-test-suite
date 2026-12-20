@@ -14,6 +14,7 @@ from ..harness.monitoring.evidence import require
 from ..harness.monitoring.matrix_traffic import lane, read
 from ..replay.samples import WRITE
 from .peer import identify
+from . import exposure, readback
 from .plan import cells, workload
 
 COMMON = "request reserved pin pinned"
@@ -307,5 +308,7 @@ def assess(directory, item, environment):
     )
     samples = matrix_proof.events(directory / "resources.jsonl")
     result["activity"] = matrix_activity.summarize(samples, root, "mixed")
+    result["readback"] = readback.audit(root)
+    result["coverage"] = exposure.summary(root)
     result["save"] = save
     return root, result

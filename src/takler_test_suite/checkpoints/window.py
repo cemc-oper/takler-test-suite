@@ -10,6 +10,7 @@ from ..harness.monitoring.evidence import require
 from ..replay.clock import monotonic_ns
 from ..schedule.plan import fingerprint
 from .plan import cells, workload
+from . import exposure, readback
 
 
 class ObservationWithSave(Observation):
@@ -39,6 +40,8 @@ async def run(evidence, name):
     observer = ObservationWithSave(evidence, cell, plan)
     async with observer.owned():
         stats = await scheduling(observer)
+    await asyncio.to_thread(readback.run, evidence.directory)
+    await asyncio.to_thread(exposure.summary, evidence.directory)
     return dict(
         configuration=name,
         plan=fingerprint(plan),
@@ -53,20 +56,48 @@ async def small(evidence):
 
     bunch = Bunch()
     flow = bunch.add_flow("f")
+    flow.add_limit("shared", 1)
     task = flow.add_task("t")
+    task.add_in_limit("shared", "/f")
+    task.add_event("ready")
+    task.add_meter("progress", 0, 100)
+    task.add_parameter("marker", "initial")
     flow.begin()
     assert task.run()
     scheduler = Scheduler(bunch)
     try:
-        saves = Saves(scheduler, evidence.directory, 0)
+        saves = Saves(scheduler, evidence.directory, 0, ["/f/t"])
+
+        def update(value):
+            scheduler._begin_write()
+            try:
+                if value == 3:
+                    task.init("fixture")
+                task.set_meter("progress", value)
+                task.set_event("ready", value == 2)
+                task.find_user_parameter("marker").value = str(value)
+            finally:
+                scheduler._end_write()
+
+        update(1)
+        update(2)
         zero = monotonic_ns()
         saves.arm(zero)
         result = await saves.task
-        task.init("fixture")
+        update(3)
         end = monotonic_ns()
         await saves.final()
         stats = check_writes(evidence.directory, 0, zero, end)
         require(stats["end"] == result["end"], "different caller timings")
-        return dict(configuration="small", saves=2, version=stats["version"])
+        await asyncio.to_thread(
+            readback.run, evidence.directory, exercise_fallback=True
+        )
+        verified = readback.audit(evidence.directory, exercise_fallback=True)
+        return dict(
+            configuration="small",
+            saves=2,
+            version=stats["version"],
+            readbacks=len(verified),
+        )
     finally:
         scheduler.query_service.close()
