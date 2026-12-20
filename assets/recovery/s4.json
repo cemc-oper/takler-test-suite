@@ -1,0 +1,59 @@
+{
+  "capacity": {
+    "service": "97113ab8623c94c62a47b0f2fa72739c7608195c",
+    "suite": "e0e90e49244a9d64916d3393a0d4a8b1fb52f2f0"
+  },
+  "release": {
+    "service": "99a6a5a461fe9b72d29c6ea4be502626d9927075",
+    "go": "7307c19c8709db9a4f245eb37947ae85e01ef1ca",
+    "suite": "507fe571e2a66370fc22427f258c7040bf850bf1",
+    "takflow": "1e108ecdfa9e7d2627a43f574585318b8f71cf46",
+    "orvix": "c984e2fc72e0dc57037215ceb18b0c3febe2b4b4",
+    "python": "3.14.3",
+    "api": 9,
+    "native": "0.1.4"
+  },
+  "sha256": {
+    "go": "e1d839cd8ee926811218975d9ffd042692912601f21d51e67d30db9e670c2600",
+    "query": "4352a4c1a9eb1c9c93b92fb04a806509433b2d63f4ea81b0c6decd70cdb1211e",
+    "monitor": "defef6cca14e1be646d014e2421534c2d8411344625df9713fa9d4c71e5121ce",
+    "orvix": "966c2453f1f4fdf499677a7c32fa6fbfb82cfe9f10b1710bca0a8610e5bdbf42",
+    "service": "65dbe364ca836645d4bb5c20005c2ce806601237b08545dd0937bc08a527eaf0",
+    "binding": "664527b33841a14a367c161dc640934f47ed6bef864a97e9d4c6598b8c750166",
+    "native": "272bdb8d8f082b1ec82704e518c82d7a9ea0665b3b200bafe6fbc9a909a6f96f",
+    "client": "01f080bac779ca08673bbec18fcd1d02c649bcab9c50891c777b6c7ca2dd7a6f",
+    "takflow": "4802a7098b653618868e31b304efe907de8932f5984c69992c6dae44a3862436",
+    "suite": "37791a029338ac07e223808447e35f42a8deefeb1cb7ac5e7ed52dd92fcbc1eb",
+    "service_lock": "022bea7d7883fa2ee5be71a3971b15ff101e51708214557404d4a2c10d03212a",
+    "suite_lock": "4f488c132b22364c6fc05fda77e3c8c8c7be62f1d304ae43c03bf55e9dbde727",
+    "native_lock": "8e0cfe1d27952f06a3aaac63ef5c442abad4545cde6f3de8064a601e48fb5526",
+    "go_lock": "766877e165fec2f8ef0dc05f27e31a0fdce00f9f0b81d313b1ec6ce465c681a9",
+    "state": "9329e0f3945a12590585783e7dc652feb01fd3085a842725468dfd478593862e",
+    "commands": "d8789bc68d6f6e6ed3938dc0f564df719c71952b41a39567541d9090059be765",
+    "takler-0.1.1.dev490+g99a6a5a46-py3-none-any.whl": "f47389d01fb3757bf9429d4c11f49c0524b01848640a8898af0a981bac96b7fc",
+    "takler_core_native-0.1.4-cp314-cp314-linux_x86_64.whl": "0fb8a4d71bb212e4abbe561e6281e4125fadd7320b48ac246ad28107c1745a3b",
+    "takler_summary_kernel-0.1.0-cp314-cp314-linux_x86_64.whl": "41df3088bc7d4702dde2f1b8068594d5f50517313c71f2a096138b08fd81d7ba",
+    "orvix-c984e2fc72e0.tar": "f50aedd7a0fd5c2f610a6ce4cc3a30601fb77bdeb3ffdf2619cafbe409dfab35",
+    "takflow-1e108ecdfa9e.tar": "d27d7b5bd319afb163e1c83ef2f410d8158b25fe0c2abe6b31627c0665759417",
+    "takler-99a6a5a461fe.tar": "9bb89e1275bad0c22babbc13ead630577473496042f774b4535e90875c449160",
+    "takler-client-7307c19c8709.tar": "dc9b9115a301c84a133cb08bf556baf9042ea1a66757975001e97ae5c1cd53be",
+    "takler-test-suite-507fe571e2a6.tar": "d914d41bfe3554f52e77d962c0ee48ef71d951a48aeea228a21f2fc9bd4109e5"
+  },
+  "parameters": {
+    "host": "127.0.0.1",
+    "port": 9111,
+    "node": "/sample/a",
+    "format_version": 3,
+    "quota": 1,
+    "task_type": "takler.task",
+    "external_submissions": 0,
+    "commands": [
+      "server-status",
+      "run",
+      "server-resume",
+      "run",
+      "init",
+      "complete"
+    ]
+  }
+}

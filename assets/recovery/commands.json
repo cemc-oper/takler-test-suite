@@ -1,0 +1,119 @@
+[
+  {
+    "command": "server-status",
+    "request": {},
+    "response": {
+      "flag": 0,
+      "message": "",
+      "status": "halted",
+      "status_reason": "recovery pending",
+      "halt_causes": [
+        "recovery"
+      ],
+      "last_checkpoint_at": "2026-12-20T01:03:08.706642+00:00",
+      "restore_summary": {
+        "source": "primary",
+        "saved_at": "2026-12-20T01:03:08.706642+00:00",
+        "fallback": false,
+        "flow_count": 1,
+        "node_count": 2,
+        "in_flight_count": 0,
+        "snapshot_status": "running",
+        "snapshot_status_reason": null,
+        "effective_status": "halted",
+        "effective_status_reason": "recovery pending"
+      }
+    }
+  },
+  {
+    "command": "run",
+    "request": {
+      "node_paths": [
+        "/sample/a"
+      ],
+      "force": false
+    },
+    "response": {
+      "flag": 16,
+      "message": "processed=1 succeeded=0 failed=1",
+      "results": [
+        {
+          "index": 0,
+          "target": "/sample/a",
+          "flag": 14,
+          "message": "flow_state",
+          "effect": "none"
+        }
+      ]
+    }
+  },
+  {
+    "command": "server-resume",
+    "request": {},
+    "response": {
+      "flag": 0,
+      "message": "service running in memory",
+      "status": "running",
+      "status_reason": null,
+      "halt_causes": [],
+      "last_checkpoint_at": "2026-12-20T01:03:08.706642+00:00",
+      "restore_summary": {
+        "source": "primary",
+        "saved_at": "2026-12-20T01:03:08.706642+00:00",
+        "fallback": false,
+        "flow_count": 1,
+        "node_count": 2,
+        "in_flight_count": 0,
+        "snapshot_status": "running",
+        "snapshot_status_reason": null,
+        "effective_status": "halted",
+        "effective_status_reason": "recovery pending"
+      }
+    }
+  },
+  {
+    "command": "run",
+    "request": {
+      "node_paths": [
+        "/sample/a"
+      ],
+      "force": false
+    },
+    "response": {
+      "flag": 0,
+      "message": "processed=1 succeeded=1 failed=0",
+      "results": [
+        {
+          "index": 0,
+          "target": "/sample/a",
+          "flag": 0,
+          "message": "success",
+          "effect": "applied"
+        }
+      ]
+    }
+  },
+  {
+    "command": "init",
+    "request": {
+      "node_path": "/sample/a",
+      "attempt_id": "$attempt",
+      "task_id": "job-1"
+    },
+    "response": {
+      "flag": 0,
+      "message": ""
+    }
+  },
+  {
+    "command": "complete",
+    "request": {
+      "node_path": "/sample/a",
+      "attempt_id": "$attempt"
+    },
+    "response": {
+      "flag": 0,
+      "message": ""
+    }
+  }
+]
