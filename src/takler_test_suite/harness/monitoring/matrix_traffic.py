@@ -354,12 +354,10 @@ def scheduling(root, ready, plan, zero, timeline):
     return stats
 
 
-def check(root, cell, plan, zero, timeline):
+def check(root, cell, plan, zero, timeline, *, case="CAP-007"):
     ready = read(root, "ready")
     report = read(root, "report")
-    require(
-        report["result"] == "passed" and report["case_id"] == "CAP-007", "window failed"
-    )
+    require(report["result"] == "passed" and report["case_id"] == case, "window failed")
     evidence.cleanup(root, report, ready, cell["workload"])
     if cell["workload"] == "eps-reads":
         return eps(root, ready, plan, zero)

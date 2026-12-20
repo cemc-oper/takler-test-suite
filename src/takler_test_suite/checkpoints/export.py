@@ -1,0 +1,157 @@
+"""Export aggregate metrics and same-round differences from verified trials."""
+
+from collections import defaultdict
+from ..harness.monitoring import matrix_tables as tables
+from ..harness.monitoring.evidence import require
+from ..harness.monitoring.matrix_export import delta, WINDOW_DELTA, READER_DELTA
+from .audit import compare_requests, requests, COMMON, WORKER, PREPARE, PUBLISH
+from .plan import validate, workload, PAIRS
+
+STAGES = " ".join(
+    (
+        COMMON,
+        WORKER,
+        PREPARE,
+        PUBLISH,
+        "index process_result ready_to_publish backup backup_replace inline",
+    )
+)
+CHANNEL_DELTA = "p50 p95 p99 p100 late_p99 rpc_p99 drain_ms"
+
+
+def window(row, cell):
+    result = row["result"]
+    save = result["save"]
+    record = tables.window(dict(row, end=row["finish"]), cell)
+    record.update(
+        tables.numbers(result["commands"], "pending running cached", "command_")
+    )
+    record.update(
+        tables.numbers(
+            save.get("intersections", {}),
+            "during outside unsent unfinished",
+            "requests_",
+        )
+    )
+    for kind, entry in (
+        ("stop_", save["stop"]),
+        ("save_", save if cell["offset"] is not None else {}),
+    ):
+        record.update(
+            tables.numbers(
+                entry, "sequence version serial size ms late_ms gap_ms", kind
+            )
+        )
+        record.update(
+            tables.numbers(entry.get("stages_ms", {}), STAGES, kind + "stage_")
+        )
+    return record
+
+
+def split(left, right, sample, control):
+    save = left["result"]["save"]
+    rows = compare_requests(sample, control, save, save["intersections"])
+    for bucket, channels in rows.items():
+        for name, values in channels.items():
+            require(name in tables.CHANNELS | {"all"}, "wrong channel")
+            data = dict(
+                **tables.header(left),
+                reference=right["item"]["id"],
+                reference_run=right["run"],
+                group=bucket,
+                channel=name,
+                ids_sha256=values["ids_sha256"],
+            )
+            for key in ("saved", "control"):
+                q = values[key]
+                data.update(tables.distribution(q, key + "_"))
+                data.update(tables.distribution(q["late"], key + "_late_"))
+                data.update(tables.distribution(q["rpc"], key + "_rpc_"))
+            yield data
+
+
+def project(spec, rows, roots):
+    """Call after independent replay. Never trust previously exported deltas."""
+    index = validate(spec, rows)
+    plan = workload()
+    result = defaultdict(list)
+    metrics = {}
+    for pair, row in index.items():
+        cell = spec["cells"][pair[1]]
+        current = metrics[pair] = defaultdict(dict)
+        main = window(row, cell)
+        result["windows"].append(main)
+        current["windows"]["all"] = main
+        for record in tables.readers(row):
+            name = record["reader"]
+            overlap = row["result"]["save"].get("readers", {}).get(name, {})
+            record.update(
+                tables.numbers(
+                    overlap, "first_pages catch_up_pages middle during", "save_"
+                )
+            )
+            result["readers"].append(record)
+            current["readers"][name] = record
+        for fn in (tables.traffic, tables.interference):
+            for table, record in fn(row):
+                result[table].append(record)
+                if table == "channels":
+                    current[table][record["channel"]] = record
+        if ref := cell["without_save"]:
+            control = index[pair[0], ref]
+            result["intersection"].extend(
+                split(
+                    row,
+                    control,
+                    requests(roots[row["run"]], plan),
+                    requests(roots[control["run"]], plan),
+                )
+            )
+    for number in sorted({i for i, _ in index}):
+        for a, b in PAIRS:
+            if (number, a) not in index:
+                continue
+            left, right = index[number, a], index[number, b]
+            tag = dict(**tables.header(left), reference=b, reference_run=right["run"])
+            for table, fields in (
+                ("windows", WINDOW_DELTA + " stop_ms save_ms save_gap_ms"),
+                ("channels", CHANNEL_DELTA),
+                ("readers", READER_DELTA),
+            ):
+                src = metrics[number, a][table]
+                dst = metrics[number, b][table]
+                for key in sorted(src.keys() & dst.keys()):
+                    result[table + "_pairs"].append(
+                        dict(**tag, metric=key, **delta(src[key], dst[key], fields))
+                    )
+    for table in ("windows", "channels"):
+        # (D-C)-(B-A) is an observed same-round contrast, never a sum of tails.
+        pairs = {
+            (x["round"], x["id"], x["reference"], x["metric"]): x
+            for x in result[table + "_pairs"]
+        }
+        for (number, d, c, key), row in pairs.items():
+            base = {
+                ("P04", "P03"): ("P02", "P01"),
+                ("P08", "P07"): ("P06", "P05"),
+                ("P10", "P09"): ("P06", "P05"),
+            }.get((d, c))
+            if base:
+                other = pairs[number, *base, key]
+                result[table + "_interaction"].append(
+                    dict(
+                        round=number,
+                        warmup=number == 0,
+                        id=d,
+                        metric=key,
+                        contrast=f"({d}-{c})-({base[0]}-{base[1]})",
+                        **{
+                            k: v - other[k]
+                            if v is not None and other[k] is not None
+                            else None
+                            for k, v in row.items()
+                            if k.endswith("_delta")
+                        },
+                    )
+                )
+    return result

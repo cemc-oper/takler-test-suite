@@ -234,6 +234,12 @@ def verify(directory, expected):
     require(len(candidates) == 1, "one CAP-007 run required")
     root = candidates[0]
     cell, plan = load_cell(expected)
+    return verify_trial(directory, root, cell, plan, "CAP-007")
+
+
+def verify_trial(directory, root, cell, plan, case):
+    """Recompute all monitor and traffic facts for a validated input cell."""
+    expected = cell["id"]
     require(
         read(root, "matrix") == cell
         and fingerprint(read(root, "plan")) == fingerprint(plan),
@@ -259,7 +265,9 @@ def verify(directory, expected):
         ),
         "operator credentials not removed",
     )
-    traffic = check_traffic(root, cell, plan, driver["zero"], trace["published"])
+    traffic = check_traffic(
+        root, cell, plan, driver["zero"], trace["published"], case=case
+    )
     clients, proof, views = readers(root, cell, ready, trace, driver, processes)
     measured = service(trace, processes, ready, driver["end"], clients)
     result = dict(

@@ -93,7 +93,9 @@ class Fixtures:
                 json.dumps(dict(seq=seq, kind=kind, actor=actor, **fields)).encode()
                 + b"\n"
             )
-            async with asyncio.timeout(135 if kind == "checkpoint" else 20):
+            async with asyncio.timeout(
+                135 if kind in ("checkpoint", "monitor-final") else 20
+            ):
                 await self.writer.drain()
                 return await reply
         finally:

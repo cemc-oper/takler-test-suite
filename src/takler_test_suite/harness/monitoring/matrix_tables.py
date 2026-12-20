@@ -99,7 +99,11 @@ def position(row, key):
 def header(row):
     item = row["item"]
     require(
-        re.fullmatch(r"cap-007-[a-z0-9_]{8}", row["run"]),
+        re.fullmatch(
+            (r"cap-008-" if item["id"].startswith("P") else r"cap-007-")
+            + r"[a-z0-9_]{8}",
+            row["run"],
+        ),
         "unexpected public run identifier",
     )
     return dict(

@@ -623,3 +623,16 @@ capabilities = ["controlled_cancellation", "private_runs", "child_identity", "re
 profiles = ["local"]
 status = "executable"
 entry = "cases/recovery/crash_windows/rcv_006_cancel/case.py"
+
+[[cases]]
+id = "CAP-008"
+title = "检查点保存、监控与同轮请求配对"
+area = "capacity"
+category = "mixed_load"
+kind = "service"
+difficulty = "L4"
+roles = ["developer", "administrator"]
+capabilities = ["full_monitor", "checkpoint", "mixed_load", "resource_accounting", "private_runs"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/capacity/mixed_load/cap_008_checkpoint/case.py"

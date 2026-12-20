@@ -1,0 +1,11 @@
+id,block,cell,workload,start,transport,python,go,tui,save_offset_s,without_save,without_monitor,single_cold,warmups,trials
+P01,steady,A,mixed,off,-,0,0,0,-,-,-,-,1,3
+P02,steady,B,mixed,off,-,0,0,0,30,P01,-,-,1,3
+P03,steady,C,mixed,steady,grpc,1,0,0,-,-,P01,-,1,3
+P04,steady,D,mixed,steady,grpc,1,0,0,30,P03,P02,-,1,3
+P05,cold,A,mixed,off,-,0,0,0,-,-,-,-,1,3
+P06,cold,B,mixed,off,-,0,0,0,1,P05,-,-,1,3
+P07,cold,C,mixed,cold,grpc,2,1,1,-,-,P05,P09,1,3
+P08,cold,D,mixed,cold,grpc,2,1,1,1,P07,P06,P10,1,3
+P09,cold,C,mixed,cold,grpc,1,0,0,-,-,P05,-,1,3
+P10,cold,D,mixed,cold,grpc,1,0,0,1,P09,P06,-,1,3
