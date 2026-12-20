@@ -6,6 +6,7 @@
 """
 
 from takler_test_suite.harness.jobs import Jobs
+from takler_test_suite.harness.handoff import classify
 from takler_test_suite.harness.runtime import require
 
 
@@ -103,11 +104,11 @@ def run(evidence, service):
 
 def check_fork_join(prepare, left, right, join, summary_path):
     require(
-        prepare["exit_upper_ns"] < min(left["start_floor_ns"], right["start_floor_ns"]),
+        all(classify(prepare, branch) == "separated" for branch in (left, right)),
         "Branch started before preparation exited",
     )
     require(
-        max(left["exit_upper_ns"], right["exit_upper_ns"]) < join["start_floor_ns"],
+        all(classify(branch, join) == "separated" for branch in (left, right)),
         "Join started before both branches exited",
     )
     require(summary_path.read_text() == "18\n", "Unexpected fork/join business result")

@@ -11,6 +11,7 @@ from takler.core import Flow
 from takler.tasks.shell import ShellScriptTask
 
 from ..paths import ASSETS
+from .handoff import ExitWitness, clock_changes, clocks
 from .online import snapshot, write_definition
 from .runtime import control_timeouts, require, wait_for
 
@@ -52,6 +53,10 @@ class Jobs:
         self.data = evidence.directory / "data"
         self.data.mkdir()
         self.intervals = {}
+        self.witness = ExitWitness(evidence.directory) if service is not None else None
+        self.clock_samples = []
+        self._next_clock = 0
+        self.peaks = {}
         self._active = {}
         self._directory_mtime_ns = None
         self._rescan_at = 0.0
@@ -80,6 +85,8 @@ class Jobs:
             self.done.set()
             self.thread.join(timeout=2)
             require(not self.thread.is_alive(), "Process observer did not stop")
+            if self.witness:
+                self.witness.close()
             self.evidence.write_json(
                 "process-intervals.json",
                 {
@@ -87,6 +94,11 @@ class Jobs:
                     "ticks_per_second": self._ticks_per_second,
                     "intervals": self.intervals,
                     "observer_error": self.error,
+                    "clocks": self.clock_samples,
+                    "clock_changes": clock_changes(
+                        self.clock_samples, step_ns=10_000_000, gap_ns=500_000_000
+                    ),
+                    "peaks": self.peaks,
                 },
             )
         require(self.error is None, f"Process observer: {self.error}")
@@ -102,6 +114,12 @@ class Jobs:
         }
 
     def _poll(self):
+        if time.monotonic_ns() >= self._next_clock:
+            sample = clocks()
+            self.clock_samples.append(sample)
+            self._next_clock = sample["monotonic_ns"] + 100_000_000
+        if self.witness:
+            self.witness.wait(0)
         # Only the observer writes these records. Follow the original PID and
         # start tick through exit, even if the data directory never changes.
         for key, item in self._active.copy().items():
@@ -109,7 +127,10 @@ class Jobs:
             if process_identity(item["pid"]) == item["start_ticks"]:
                 item["last_alive_ns"] = before
             else:
-                item["exit_upper_ns"] = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+                exited = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+                if self.witness:
+                    self.witness.finish(item, exited)
+                item["exit_upper_ns"] = exited
                 del self._active[key]
 
         # Read the stamp before listing so a concurrent publication can
@@ -126,7 +147,7 @@ class Jobs:
             identity = process_identity(pid)
             after = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
             require(identity is not None, "Job exited before observation")
-            self._active[key] = self.intervals[key] = {
+            item = {
                 "pid": pid,
                 "start_ticks": identity,
                 "start_floor_ns": identity * 1_000_000_000 // self._ticks_per_second,
@@ -134,11 +155,22 @@ class Jobs:
                 "last_alive_ns": before,
             }
 
+            if self.witness:
+                self.witness.bind(key, item, process_identity)
+            self._active[key] = self.intervals[key] = item
+
     def observe(self):
         try:
             while not self.done.is_set():
                 self._poll()
-                self.done.wait(0.01)
+                if self.witness and self.witness.active:
+                    # Record exits immediately while retaining the original
+                    # ten-millisecond polling interval for the S4 verdict.
+                    deadline = time.monotonic() + 0.01
+                    self.witness.wait(0.01)
+                    time.sleep(max(0, deadline - time.monotonic()))
+                else:
+                    self.done.wait(0.01)
         except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
 
@@ -146,7 +178,8 @@ class Jobs:
         require(self.error is None, f"Process observer: {self.error}")
         observed = self.intervals.copy()
         return self._pid_keys() == observed.keys() and all(
-            "exit_upper_ns" in item for item in observed.values()
+            "exit_upper_ns" in item and (not self.witness or "pidfd_exit" in item)
+            for item in observed.values()
         )
 
     def live_processes(self):
@@ -360,6 +393,14 @@ class Jobs:
             child_successes[key] = reports
         lower = peak(self.intervals, "first_seen_ns", "last_alive_ns")
         upper = peak(self.intervals, "start_floor_ns", "exit_upper_ns")
+        self.peaks = {"observed": lower, "legacy_upper": upper, "capacity": capacity}
+        if self.witness:
+            upper = peak(self.intervals, "bound_start_ns", "bound_exit_ns")
+            self.peaks["kernel_upper"] = upper
+            require(
+                lower <= upper <= self.peaks["legacy_upper"],
+                "Invalid process interval refinement",
+            )
         if capacity is not None:
             require(
                 lower == upper == capacity,
@@ -373,5 +414,6 @@ class Jobs:
             "outcomes": expected,
             "child_successes": child_successes,
             "process_peak_lower": lower,
+            "legacy_peak_upper": self.peaks["legacy_upper"],
             "process_peak_upper": upper,
         }
