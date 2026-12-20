@@ -113,6 +113,7 @@ class LocalService:
         self.stop_timeout = 15
         self.config = self.directory / "connect.yaml"
         self.process = None
+        self.lifecycle = None
         self.generation = 0
         self.expected_returncode = 0
         self.port = None
@@ -130,6 +131,7 @@ class LocalService:
         home.mkdir()
         self.env = {
             "HOME": str(home),
+            "PYTHONFAULTHANDLER": "1",
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "TAKLER_TRANSPORT": self.transport,
             "TAKLER_TIMEOUT": "0",
@@ -233,6 +235,15 @@ class LocalService:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+        from .lifecycle import Lifecycle
+
+        self.lifecycle = Lifecycle(
+            self.directory / f"service-{self.generation}-lifecycle.json",
+            self.process.pid,
+            self.name,
+            argv[0],
+            self.ports,
+        )
         details = {
             "pid": self.process.pid,
             "port": self.port,
@@ -267,6 +278,8 @@ class LocalService:
                 self.process.returncode == 1,
                 "Startup did not reject invalid checkpoints",
             )
+            self.lifecycle.data["expected_refusal"] = True
+            self.lifecycle.write()
             self.evidence.record(
                 "server_rejected",
                 name=self.name,
@@ -277,6 +290,7 @@ class LocalService:
             return
 
         def ready():
+            self.lifecycle.sample_imports()
             if self.process.poll() is not None:
                 raise RunError(
                     f"Service exited during startup ({self.process.returncode})"
@@ -293,7 +307,12 @@ class LocalService:
                 return result.returncode == 0
             return False
 
-        wait_for("the owned Takler listener and ping", ready, timeout=20)
+        try:
+            wait_for("the owned Takler listener and ping", ready, timeout=20)
+        except BaseException as exc:
+            self.lifecycle.error("before_ready", exc)
+            raise
+        self.lifecycle.ready(self.ports)
         self.evidence.record(
             "server_ready", name=self.name, pid=self.process.pid, port=self.port
         )
@@ -364,13 +383,31 @@ class LocalService:
                     forced = True
                     process.kill()
                     process.wait(timeout=5)
-            listeners = self._listeners()
+            try:
+                listeners = self._listeners()
+            except BaseException as exc:
+                if self.lifecycle:
+                    self.lifecycle.error("port_observer", exc)
+                    self.lifecycle.finish(
+                        process.returncode,
+                        free=None,
+                        forced=forced,
+                        expected=self.expected_returncode,
+                    )
+                raise
+            verified = self.lifecycle is not None and self.lifecycle.finish(
+                process.returncode,
+                free=not listeners,
+                forced=forced,
+                expected=self.expected_returncode,
+            )
             own_listener = any(f"pid={process.pid}," in line for line in listeners)
             outcome = {
                 "pid": process.pid,
                 "returncode": process.returncode,
                 "forced": forced,
                 "port_free": not listeners,
+                "cleanup_verified": verified,
                 "owned_listener_closed": not own_listener,
                 "expected_returncode": self.expected_returncode,
                 "exit_expected": process.returncode == self.expected_returncode,
@@ -381,8 +418,8 @@ class LocalService:
             else:
                 self.evidence.report.setdefault("peer_cleanup", {})[self.name] = outcome
             self.evidence.record("server_stop", name=self.name, **outcome)
-            if forced or own_listener or not outcome["exit_expected"]:
+            if forced or own_listener or not outcome["exit_expected"] or not verified:
                 raise RunError("Service did not shut down cleanly")
         finally:
-            self.process = None
+            self.process = self.lifecycle = None
             signal.signal(signal.SIGINT, previous)

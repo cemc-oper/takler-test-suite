@@ -91,6 +91,10 @@ exe-001-abcd1234/
 
 排查时先用 `events.jsonl` 对齐时间，再查看对应阶段 JSON 和日志。容量证据的专用口径见[容量与多窗口监控](capacity.md#查看容量证据)。
 
+### 启动与清理记录
+
+每代服务写 `service-<代次>-lifecycle.json`，容量回放进程另写 `replay-lifecycle.json`。记录进程启动刻度、加载库、监听归属、就绪、退出信号、观察异常和端口复查。启动前期尚未看到的库或端口可能缺失，缺少端口或原进程依据时 `cleanup_verified` 为假。观察中断时即使成功回收也不会把该轮标为通过。发生信号退出时只登记转储配置和本轮目录可见的文件名，外部处理器是否实际保存转储须另查。
+
 ### 真实作业的进程区间
 
 核对 `process-intervals.json` 时，先确认 `observer_error` 为空，再按节点路径和执行实例 ID 对齐 `intervals`、作业输出及本轮发布的 `.pid` 文件。每个实例以 `pid` 和 `start_ticks` 共同标识进程。字段与[观察线程的采样方式](architecture.md#真实作业与并发)对应。

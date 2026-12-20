@@ -439,6 +439,10 @@ def test_failed_startup_is_recorded(tmp_path, monkeypatch):
     report = read_report(runs)
     assert report["result"] == "failed"
     assert report["reason"] == "Service exited during startup (17)"
+    (record,) = runs.glob("*/service-1-lifecycle.json")
+    startup = json.loads(record.read_text())
+    assert startup["exited_before_ready"] and not startup["passed"]
+    assert startup["errors"][0]["stage"] == "before_ready"
     assert report["cleanup"]["returncode"] == 17
     assert report["cleanup"]["port_free"]
     print(f"Startup failure: {report['reason']}, cleanup={report['cleanup']}")

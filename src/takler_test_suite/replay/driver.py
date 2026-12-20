@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import socket
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
@@ -16,6 +15,7 @@ from takler.server.protocol import takler_pb2 as pb
 from takler.server.protocol.takler_pb2_grpc import TaklerServerStub
 
 from takler_test_suite.paths import SOURCE_DIR
+from takler_test_suite.harness.lifecycle import Lifecycle, check_ports, interrupted
 
 from .clock import sleep_until
 from .environment import logging_backend
@@ -255,6 +255,7 @@ async def session(
             cwd=directory,
             env={
                 "HOME": str(directory),
+                "PYTHONFAULTHANDLER": "1",
                 "PATH": "/usr/bin:/bin",
                 "PYTHONPATH": str(SOURCE_DIR),
                 "TZ": "Asia/Shanghai",
@@ -264,13 +265,17 @@ async def session(
             start_new_session=True,
         )
         child.close()
+        life = None
         try:
+            life = Lifecycle(
+                directory / "replay-lifecycle.json", process.pid, "replay", peer
+            )
             reader, writer = await asyncio.open_connection(
                 sock=parent,
                 limit=4 * 1024 * 1024 if window == "burst-14040-slow" else 1024 * 1024,
             )
             try:
-                raw = await asyncio.wait_for(reader.readline(), startup)
+                raw = await life.read_ready(reader, startup)
                 if not raw:
                     raise RuntimeError(
                         "Replay service failed to start, see replay-server.log"
@@ -289,6 +294,9 @@ async def session(
                     fixtures = Fixtures(writer)
                     driver = Driver(channel, ready, fixtures)
                     await driver.ping()
+                    life.ready(
+                        [ready[key] for key in ("port", "http_port") if ready.get(key)]
+                    )
                     async with asyncio.TaskGroup() as group:
                         listener = group.create_task(fixtures.listen(reader))
                         try:
@@ -300,6 +308,7 @@ async def session(
                 writer.close()
                 await asyncio.wait_for(writer.wait_closed(), 2)
         finally:
+            failure = sys.exception()
             parent.close()
             forced = False
             try:
@@ -310,20 +319,23 @@ async def session(
                     process.kill()
                 await asyncio.wait_for(process.wait(), 5)
             free = None
-            if "port" in ready:
-                free = not subprocess.check_output(
-                    ["ss", "-H", "-ltn", f"sport = :{ready['port']}"], timeout=3
-                ).strip()
+            verified = False
+            if life:
+                if failure is not None:
+                    interrupted(life)
+                free = check_ports(life)
+                verified = life.finish(process.returncode, free=free, forced=forced)
             cleanup = dict(
                 pid=process.pid,
                 returncode=process.returncode,
                 forced=forced,
                 port=ready.get("port"),
                 port_free=free,
+                cleanup_verified=verified,
                 fixture_closed=writer is None or writer.is_closing(),
             )
             (directory / "replay-cleanup.json").write_text(json.dumps(cleanup) + "\n")
-            if forced or free is False:
+            if (forced or not verified) and failure is None:
                 raise RuntimeError("Replay service did not shut down cleanly")
         if process.returncode:
             raise RuntimeError(f"Replay service exited with {process.returncode}")
