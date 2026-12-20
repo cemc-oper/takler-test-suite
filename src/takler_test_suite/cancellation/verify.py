@@ -163,7 +163,7 @@ def tokens(commits, attempt, terminal, earliest, rival):
     return first_release, changes
 
 
-def verify_job(root, identity, outcome, rows):
+def verify_job(root, identity, outcome, rows, *, retry=False):
     name = root.name
     job = root / identity["ticket"]
     require(
@@ -201,7 +201,7 @@ def verify_job(root, identity, outcome, rows):
     )
     reports = lines(job / "reports.jsonl")
     expected_reports = [] if name[:3] in ("C03", "C04", "C05") else ["init"]
-    if name[:3] in ("C07", "C10", "C11", "C12"):
+    if retry or name[:3] in ("C07", "C10", "C11", "C12"):
         expected_reports.append(
             "abort" if name in ("C11-abort", "C11-conflict") else "complete"
         )

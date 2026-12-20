@@ -610,3 +610,16 @@ capabilities = ["recovery_evidence", "private_runs", "process_reconciliation", "
 profiles = ["local"]
 status = "executable"
 entry = "cases/recovery/crash_windows/rcv_005_reconcile/case.py"
+
+[[cases]]
+id = "RCV-006"
+title = "取消中断、旧备份与新尝试"
+area = "recovery"
+category = "crash_windows"
+kind = "job"
+difficulty = "L4"
+roles = ["operator", "developer"]
+capabilities = ["controlled_cancellation", "private_runs", "child_identity", "recovery_evidence", "restart"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/recovery/crash_windows/rcv_006_cancel/case.py"

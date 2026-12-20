@@ -17,6 +17,7 @@ from takler.tasks.shell import shell_runner as runner
 
 root = Path(os.environ["SCENARIO_CONTROL_DIR"])
 case = root.name
+boundary = os.environ.get("SCENARIO_CANCEL_BOUNDARY")
 launch = asyncio.create_subprocess_exec
 start = Scheduler.start
 loop = Scheduler.main_loop
@@ -111,6 +112,15 @@ async def initialize(scheduler):
 async def observe(scheduler):
     budget = runner.command_budget()
     while not scheduler.should_stop:
+        if boundary:
+            for stage in ("queued", "active", "retry"):
+                if (root / ("save_" + stage)).exists() and not (
+                    root / ("saved_" + stage)
+                ).exists():
+                    success = (
+                        await scheduler.checkpoint_manager.write_checkpoint_async()
+                    )
+                    signal("saved_" + stage, success=success, **state(scheduler))
         if case == "C02" and not (root / "waiting").exists():
             for slot in budget.waiting.values():
                 if (
@@ -189,7 +199,20 @@ def finished(shell, task, *args, **kwargs):
         )
 
 
+def interrupt_at(phase, operation):
+    if phase != boundary or (root / "interrupted").exists():
+        return False
+    signal("interrupted", phase=phase, operation=operation)
+    return True
+
+
 async def stored(ledger, op, **kw):
+    if (
+        op.kind == "cancel"
+        and op.phase == "settled"
+        and interrupt_at("published", op.id)
+    ):
+        await wait("release")
     await persist(ledger, op, **kw)
     if op.kind == "cancel":
         record(
@@ -203,12 +226,20 @@ async def stored(ledger, op, **kw):
             snapshot=op.snapshot,
             attempt=op.attempt,
         )
+        if interrupt_at(op.phase, op.id):
+            await wait("release")
 
 
 def delivered(backend, op):
     record("call", operation=op.id, binding=op.item, attempt=op.attempt)
     post(backend, op)
     record("sent", operation=op.id)
+    if interrupt_at("sent", op.id):
+        # This function runs on the product's executor thread. Stop before
+        # the event loop can observe the delivery or an executor reply.
+        deadline = time.monotonic() + 45
+        while not (root / "release").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
 
 
 async def reading(actor, auth, operation):
@@ -221,6 +252,9 @@ async def reading(actor, auth, operation):
 
 async def requested(actor, auth, cmd):
     op = await cancel(actor, auth, cmd)
+    if boundary and not (root / "deferred").exists():
+        signal("deferred", operation=op.id)
+        await wait("release")
     if case == "C08-timeout" and not (root / "deferred").exists():
         signal("deferred", operation=op.id)
         await wait("release")

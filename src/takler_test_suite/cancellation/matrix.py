@@ -325,13 +325,17 @@ def external(case, job, unit):
 
 
 def run_matrix(evidence, service):
+    run_branches(evidence, service, exercise)
+
+
+def run_branches(evidence, service, run):
     service.stop()
     results = {}
     for name in service.variants:
         case = Case(evidence, service, name)
         evidence.record("branch_started", branch=name)
         try:
-            outcome = exercise(case)
+            outcome = run(case)
         finally:
             (case.root / "release").touch()
             service.stop()
