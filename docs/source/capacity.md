@@ -140,6 +140,55 @@ uv run --locked python -B -m takler_test_suite.schedule.export --runs-dir "$root
 
 每次选择新的目录。版本、后端或输入发生变化时停止，无法核实清理时先排查进程。非零退出保留实际记录和首项差异。重跑使用独立目录，注明原因。详见[逐轮核对与脱敏导出](reports.md#cap-006-逐轮核对)。
 
+### 故障窗口的主备复验
+
+先核查上面的完整批次。以下命令从第 0 至第 3 轮各选一个实际故障窗口。原始窗口只写了一份私有检查点。`rotate` 只在隔离副本上做下一次保存，将原文件变成备份。再由三个独立进程分别恢复新主文件、仅原备份和坏主文件加原备份。候选目录保持只读，导出结果不含作业凭据。相同的 17 个身份在每种来源下分别核对，不能相加当成不同作业。
+
+```bash
+set -eu
+umask 077
+py="$PWD/.venv/bin/python"
+module=takler_test_suite.recovery.capacity
+mkdir "$root/pairs"
+for round in 0 1 2 3
+do
+    index=$((16 * round + 15))
+    set -- "$root/candidate/$index-faults"/cap-006-*
+    test "$#" -eq 1 && test -d "$1" || exit 1
+    for action in rotate primary backup corrupt
+    do
+        "$py" -B -m "$module" "$action" "$1" "$root/pairs/$round"
+    done
+done
+"$py" -B -m "$module" review "$root/candidate" "$root/pairs" --output "$root/holders.csv"
+```
+
+复核拒绝受理凭据、尝试或定义代次不符的样本。保留一份受理未知和另外 16 份在途记录，核对原报告、冒用身份和重复完成的结果。最后才处理受理未知的作业，验证它持有的名额只归还一次。在检查中一直保持恢复暂停。
+
+### 控制期间的回报与查询
+
+正常矩阵按固定顺序在控制返回后再上报。以下附加实验独立启动同一十万叶故障图，模拟外部提交方，使用真实回环 gRPC，和完整监控的读者可见时间分开报告。每轮需数 GiB 内存。只在资源充足时串行运行，每次指定新目录。命令不带 `--execute` 时仅读取记录。
+
+```bash
+umask 077
+py="$PWD/.venv/bin/python"
+for round in 0 1 2 3
+do
+    "$py" -B -m takler_test_suite.recovery.control_window "$root/control-$round" --execute
+    "$py" -B -m takler_test_suite.recovery.control_window "$root/control-$round"
+done
+```
+
+- 令 16 个 Shell 提交命令保持运行，另两个排队。重排排队任务时，为已受理的另一项作业发 Init。替换另一 Flow 时为原作业发 Complete。两次都在控制发出约 250 ms 后并发发送回报和点查询，逐次检查发出时刻确实早于控制回复。
+- `control_ms`、`report_ms`、`read_ms` 分别从发出计至收到回复。`read_phase` 区分交叠查询读到控制前、重排已清空旧尝试且尚未再次提交、控制后这三种完整状态。重排后等待第 19 项进入提交队列，再对照新尝试和实际受理身份。操作前后分别读目标和回报作业。`report_visible_ms` 和 `target_visible_ms` 从各自请求发出计至再次读到相应状态，提供可见时间上界。单位均为毫秒，按 `CLOCK_MONOTONIC_RAW` 计时。
+- 核查旧尝试拒绝、实际替代尝试、任务终态及提交方清理。预热与正式轮分开，附加窗口不补进原矩阵，普通叶重排沿用 CAP-005 单独统计。
+
+### 核对投放时间与构建
+
+CAP-005 至 CAP-008 按 `CLOCK_MONOTONIC_RAW` 指定绝对投放时刻。事件循环的时钟可能走快或走慢。剩余时间超过 5 ms 时先睡剩余时间的 80%，醒后重新读取原始时钟。最后一段仍检查是否提前醒来，过期请求让出事件循环后立即继续。原时间表和门限保持不变。记录实际发出及回复时间，投放未落入指定突发区间仍按证据不足处理。按本地分钟触发的用例另按墙钟复核。
+
+CAP-007 的 `takler_test_suite.full_monitor.batch` 和 CAP-008 的 `takler_test_suite.checkpoints.batch` 默认要求干净的服务与套件检出。若需在套件提交前固定测试版本，先暂存完整改动并单独保存 `git write-tree` 输出。在创建批次或配对复测的 `--execute` 命令中附加 `--suite-tree "$tree"`，其中 `tree` 为保存的 40 位 Git 树标识。未暂存改动、未跟踪文件或树标识变化都会中止执行。服务仍须干净。清单保留套件父提交、实际修改状态和树标识，每窗前后复核。续跑使用原清单，离线核对不接受新树标识。提交后用 `git rev-parse 'HEAD^{tree}'` 核对。
+
 ## CAP-007 完整监控
 
 [场景参考](_generated/cases/cap-007.md)说明独立读者和同版本核对。默认小树验证一次 Meter 更新。大树必须显式选择。运行目录应在仓库外且仅本人可读。

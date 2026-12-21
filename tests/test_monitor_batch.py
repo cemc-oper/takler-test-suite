@@ -308,3 +308,30 @@ def test_refuse_nonprivate_runs_dir(tmp_path):
         batch.private(shared)
     with pytest.raises(ValueError, match="outside"):
         batch.private(batch.ROOT / "runs")
+
+
+def test_staged_matrix_rechecks_and_exports_the_recorded_tree(tmp_path, monkeypatch):
+    tree = "b" * 40
+    manifest, rows = example(20)
+    env = manifest["environment"]
+    env["suite_tree"] = tree
+    calls = []
+
+    def inspect(root, *, suite_tree):
+        calls.append(suite_tree)
+        return env if len(calls) == 1 else {"changed": True}
+
+    def launch(directory, *args, **kwargs):
+        directory.mkdir()
+        return 0
+
+    monkeypatch.setattr(batch, "machine", inspect)
+    monkeypatch.setattr(batch, "launch", launch)
+    manifest["memory"] = {}
+    with pytest.raises(ValueError, match="environment"):
+        batch.start_trial(tmp_path, rows[0]["item"], manifest)
+    assert calls == [tree, tree]
+    assert public.metadata(manifest, rows)["suite_tree"] == tree
+    env["suite_tree"] = "wrong"
+    with pytest.raises(ValueError, match="version digest"):
+        public.metadata(manifest, rows)

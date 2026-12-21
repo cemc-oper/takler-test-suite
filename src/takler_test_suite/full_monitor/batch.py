@@ -144,7 +144,12 @@ def assess(directory, item, environment):
 
 def start_trial(root, item, manifest):
     env = manifest["environment"]
-    require(machine(root) == env, "changed environment")
+    tree = env.get("suite_tree")
+
+    def current():
+        return machine(root, suite_tree=tree) if tree is not None else machine(root)
+
+    require(current() == env, "changed environment")
     directory = group(root, item)
     record = dict(item=item, start=stamp(), environment=fingerprint(env))
     print(
@@ -160,7 +165,7 @@ def start_trial(root, item, manifest):
             )
         record.update(code=code, end=stamp())
         persist(directory / "exit.json", record)
-        require(machine(root) == env, "changed environment")
+        require(current() == env, "changed environment")
     except BaseException as error:
         # Do not reuse this directory or replace any failed run.
         persist(
@@ -170,8 +175,8 @@ def start_trial(root, item, manifest):
         raise
 
 
-def manifest_for(root, repeat_from, repeat_index):
-    env = machine(root)
+def manifest_for(root, repeat_from, repeat_index, suite_tree=None):
+    env = machine(root, suite_tree=suite_tree)
     origin = None
     if repeat_from is not None:
         earlier = read(private(repeat_from), "batch")
@@ -245,8 +250,9 @@ def replay(root, *, resume=False):
     return manifest, rows
 
 
-def run(root, *, resume=False, repeat_from=None, repeat_index=None):
+def run(root, *, resume=False, repeat_from=None, repeat_index=None, suite_tree=None):
     root = private(root)
+    require(not resume or suite_tree is None, "resume uses the original suite tree")
     require(
         (repeat_from is None) == (repeat_index is None),
         "repeat needs an origin and index",
@@ -254,7 +260,7 @@ def run(root, *, resume=False, repeat_from=None, repeat_index=None):
     if not resume:
         require(not root.exists(), "use a new runs directory")
         root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        manifest = manifest_for(root, repeat_from, repeat_index)
+        manifest = manifest_for(root, repeat_from, repeat_index, suite_tree)
         root.mkdir(mode=0o700)
     with owner(root):
         if resume:
@@ -304,7 +310,10 @@ def main(argv=None):
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--repeat-from", type=Path)
     parser.add_argument("--repeat-index", type=int, choices=range(96), metavar="0..95")
+    parser.add_argument("--suite-tree", help="pin a staged suite to its exact Git tree")
     args = parser.parse_args(argv)
+    if args.suite_tree is not None and (not args.execute or args.resume):
+        parser.error("--suite-tree requires a new --execute run")
     if args.resume and (not args.execute or args.repeat_from):
         parser.error("--resume requires --execute on the original directory")
     if bool(args.repeat_from) != (args.repeat_index is not None) or (
@@ -324,6 +333,7 @@ def main(argv=None):
                 resume=args.resume,
                 repeat_from=args.repeat_from,
                 repeat_index=args.repeat_index,
+                suite_tree=args.suite_tree,
             )
         manifest, rows = replay(args.runs_dir)
         if args.export:

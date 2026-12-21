@@ -15,8 +15,13 @@ def monotonic():
 
 
 async def sleep_until(due):
-    """An asyncio timer can wake early if its adjusted clock runs faster."""
+    """Wait for a raw deadline even when the loop clock runs fast or slow."""
+    remaining = due - monotonic()
     while True:
-        await asyncio.sleep(max(0, due - monotonic()))
-        if monotonic() >= due:
+        # Leave headroom for a slow adjusted clock. Geometric rechecks keep
+        # long waits cheap. Only the final few milliseconds use a full wait.
+        delay = remaining * 0.8 if remaining > 0.005 else max(0, remaining)
+        await asyncio.sleep(delay)
+        remaining = due - monotonic()
+        if remaining <= 0:
             return

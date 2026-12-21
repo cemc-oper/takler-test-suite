@@ -132,6 +132,8 @@ def metadata(manifest, rows):
         warmups=sum(r["item"]["warmup"] for r in rows),
         trials=sum(not r["item"]["warmup"] for r in rows),
     )
+    if "suite_tree" in env:
+        result["suite_tree"] = hex_value(env["suite_tree"], 40)
     for name in ("source", "takler", "schedule", "replay", "lock", "native"):
         key = name + "_sha256"
         result[key] = hex_value(env[key], 64)

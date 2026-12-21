@@ -239,13 +239,16 @@ def replay(root, *, resume=False):
     return manifest, rows, roots
 
 
-def execute(root, *, resume=False, repeat=None, origin=None, calibrate=None):
+def execute(
+    root, *, resume=False, repeat=None, origin=None, calibrate=None, suite_tree=None
+):
+    require(not resume or suite_tree is None, "resume uses the original suite tree")
     root = private(root)
     require(bool(repeat) == bool(origin), "repeat requires original evidence")
     if not resume:
         root.mkdir(mode=0o700, parents=True)
         spec = schedule(repeat, calibrate)
-        env = candidate(root)
+        env = candidate(root, suite_tree)
         parent = None
         if origin:
             before = read(private(origin), "batch")
@@ -305,7 +308,10 @@ def main():
     parser.add_argument("--repeat", nargs=2, metavar=("ROUND", "CELL"))
     parser.add_argument("--repeat-from", type=Path)
     parser.add_argument("--export", type=Path)
+    parser.add_argument("--suite-tree", help="pin a staged suite to its exact Git tree")
     opts = parser.parse_args()
+    if opts.suite_tree is not None and (not opts.execute or opts.resume):
+        parser.error("--suite-tree requires a new --execute run")
     repeat = [int(opts.repeat[0]), opts.repeat[1]] if opts.repeat else None
     os.umask(0o077)
     if (opts.execute or opts.verify) and not opts.runs_dir:
@@ -321,6 +327,7 @@ def main():
             origin=opts.repeat_from,
             resume=opts.resume,
             calibrate=opts.calibrate,
+            suite_tree=opts.suite_tree,
         )
     if opts.verify:
         manifest, rows, roots = replay(opts.runs_dir)
