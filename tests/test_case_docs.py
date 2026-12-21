@@ -18,7 +18,7 @@ def test_every_executable_case_has_complete_reference_documentation():
         case_id for case_id, case in cases.items() if case.status == "executable"
     }
     assert set(documented) == executable
-    assert len(documented) == 49
+    assert len(documented) == 50
     for case_id, item in documented.items():
         assert item["docstring"]
         assert item["sections"]["前置条件"]
@@ -31,7 +31,7 @@ def test_every_executable_case_has_complete_reference_documentation():
 def test_generated_case_sources_are_complete_and_deterministic(tmp_path):
     first = generate_case_docs(ROOT, tmp_path / "first")
     second = generate_case_docs(ROOT, tmp_path / "second")
-    assert first == second == 49
+    assert first == second == 50
     first_files = sorted((tmp_path / "first").rglob("*.md"))
     second_files = sorted((tmp_path / "second").rglob("*.md"))
     assert [path.relative_to(tmp_path / "first") for path in first_files] == [
@@ -65,7 +65,7 @@ def test_generated_case_sources_are_complete_and_deterministic(tmp_path):
         ), page.name
         assert "run.py run " in text, page.name
     index = (tmp_path / "first" / "coverage-body.md").read_text()
-    assert index.count("](_generated/cases/") == 49
+    assert index.count("](_generated/cases/") == 50
 
 
 def test_generated_category_indexes_group_every_case_once(tmp_path):
@@ -87,8 +87,8 @@ def test_generated_category_indexes_group_every_case_once(tmp_path):
         ]
         assert entries == [f"../cases/{case.id.lower()}" for case in selected]
         linked_cases.extend(entries)
-    assert len(linked_cases) == len(documented) == 49
-    assert len(set(linked_cases)) == 49
+    assert len(linked_cases) == len(documented) == 50
+    assert len(set(linked_cases)) == 50
 
 
 @pytest.mark.parametrize(

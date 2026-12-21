@@ -43,6 +43,7 @@ export TAKLER_PYTHON="$PWD/.venv/bin/python"
 | SEC-002 | 系统 `openssl` 命令，用于生成本轮测试证书 |
 | RCV-003、CAP-004 | `/usr/bin/python3` 提供 Linux pidfd API，供清理 checkpoint 辅助进程使用 |
 | RCV-004 | 以普通用户运行，运行目录所在文件系统须实施 Unix 目录权限 |
+| RCV-007 | 普通用户、0700 私有目录、Linux pidfd、冻结的 S4 服务和配套探针。设置 `SCENARIO_S4_DIR`、`SCENARIO_GO_CLIENT`、`SCENARIO_GO_PROBE` 及 `SCENARIO_GO_MONITOR`。按[双向切换说明](_generated/cases/rcv-007.md)单独执行两种配对 |
 | CAP-004、人工 TUI 演练 | 安装 Takler 的 `tui` extra，确保同一环境提供 `takler-tui` |
 
 ## 构建 Go 客户端和查询探针

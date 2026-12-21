@@ -625,6 +625,19 @@ status = "executable"
 entry = "cases/recovery/crash_windows/rcv_006_cancel/case.py"
 
 [[cases]]
+id = "RCV-007"
+title = "升级、回退和拒绝接管"
+area = "recovery"
+category = "crash_windows"
+kind = "job"
+difficulty = "L4"
+roles = ["operator", "developer"]
+capabilities = ["controlled_cancellation", "private_runs", "recovery_evidence", "child_identity", "restart"]
+profiles = ["local"]
+status = "executable"
+entry = "cases/recovery/crash_windows/rcv_007_handoff/case.py"
+
+[[cases]]
 id = "CAP-008"
 title = "检查点保存、监控与同轮请求配对"
 area = "capacity"
