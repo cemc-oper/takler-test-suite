@@ -2,7 +2,7 @@
 
 ## 前置条件
 
-需要 Python 3.11 及以上、Takler 配套原生服务 API 9、带 `workflow` 依赖组的 takflow、Linux 本地进程观测和真实 Orvix local。将 `SCENARIO_ORVIX_BIN` 设为名为 `orvix` 的绝对可执行路径。证据目录须位于检出外并仅本人可读。
+需要 Python 3.11 及以上、Takler 配套原生服务（S5 使用 0.1.5 / API 10，复核 S4 存档使用 0.1.4 / API 9）、带 `workflow` 依赖组的 takflow、Linux 本地进程观测和真实 Orvix local。将 `SCENARIO_ORVIX_BIN` 设为名为 `orvix` 的绝对可执行路径。证据目录须位于检出外并仅本人可读。
 
 `SCENARIO_FORECAST` 选择 `assets/full_monitor/workflow-matrix.csv` 中的一行。W01 至 W06 使用默认 Python/gRPC，W07 至 W12 使用 `--client go --transport http` 并设置 `SCENARIO_GO_CLIENT`。不指定行时分别使用 W01 和 W07。组件缺失或组合不匹配会在服务启动前返回 `environment_blocked`。
 
@@ -57,6 +57,7 @@ uv run --locked --group workflow python -B -m takler_test_suite.workflow.waits -
 - 原生检查用内置调度器控制执行边界，读者经启用认证的本地端口获取视图。逐节点比对实际检查时刻、来源树版本和身份。时间未到不推断其他原因，完成条件为假也可能允许普通运行。
 - 保持全部待提交名额和进程槽，分别核对等待、缓存溢出、撤销、派生前取消和真实提交命令返回。命令返回零仍缺少可验证的作业号。暂停、重试、强制完成、同路径替换、旧上报、断线、查询服务停止和凭据撤销各有独立样本。
 - 外部作业使用 EXE-002 的真实受理故障夹具。包装器在 Orvix 成功后返回 73。保持原始工作进程，重启服务，从关机检查点暂停恢复。既要对照启动时刻、脚本和独立受理收据，也要核对服务中的原代次、尝试、占用和 Init。仅在确认唯一提交方和外部状态后放开测试服务。
+- S5 额外核对新服务拒绝提前恢复、受理凭据与原尝试相符、核准后仍暂停、显式恢复后原作业完成的顺序。离线复核会把 `receipts.json`、`recovery-approval.json` 和 `events.jsonl` 与服务清单、脚本摘要、进程启动刻度关联。这些核查不增加观察点。S4 留用旧版恢复步骤，无法用于证明新版核准。
 - `index.json`、检查点、配置、控制脚本和逐条观察留在私有目录。复核会校验原始记录摘要并重算 `waiting.csv`。表中 `attempt` 和 `rid` 为身份是否存在，空白表示该项未提供。来源树与观察版本仅能在同一会话内比较。时间为证据采样时刻，经过时间取自单调时钟。
 
 本地工作流无需提前作业号。业务环境的提前查询、可信关联来源、时区与跨日、迟到规则、重复周期、标签及交付时限均需独立确认。恢复到较旧备份时还要先核对备份后才派生的作业，不能因为恢复树没有记录就重复提交。

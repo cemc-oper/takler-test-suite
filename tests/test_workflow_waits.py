@@ -1,6 +1,7 @@
 """Controls for sampled reasons, attempt provenance and the public table."""
 
 import asyncio
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -9,9 +10,10 @@ from takler.client.monitor_view import MonitorCheck
 from takler.protocol.monitor_v1 import Position
 
 from takler_test_suite.harness.runtime import RunError
+from takler_test_suite.recovery.receipts import Journal, Ticket
 from takler_test_suite.workflow.wait_records import facts, Records
 from takler_test_suite.workflow.wait_schedule import overflow
-from takler_test_suite.workflow.waits import NATIVE, LOCAL, _row, replay
+from takler_test_suite.workflow.waits import NATIVE, LOCAL, _approval, _row, replay
 
 PATH = "/f/t"
 STAMP = "2026-12-19T09:40:33.000001Z"
@@ -140,3 +142,85 @@ def test_actual_overflow_classifies_only_checked_tasks(tmp_path):
     assert records.items["overflow-exclusion"]["check"] is None
     assert records.items["capacity-returned"]["check"] is None
     assert records.items["wait-capacity"]["result"]["status"] == "timeout"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "refusal",
+        "resume",
+        "attempt",
+        "observer",
+        "approval",
+        "pid",
+        "script",
+        "downgrade",
+    ],
+)
+def test_protected_wait_replay_binds_approval_to_the_live_attempt(tmp_path, change):
+    job = dict(path=PATH, generation="generation", attempt="original")
+    receipt = dict(pid=123, start_ticks=456, script_sha256="a" * 64)
+    writer = Journal(
+        tmp_path / "receipts.json", scope=tmp_path.name, submitter="controlled"
+    )
+    ticket = Ticket(**job)
+    boot = writer.snapshot()["boot_id"]
+    writer.append(ticket, "intent", proof=receipt["script_sha256"])
+    for event in ("accepted", "started"):
+        writer.append(ticket, event, job="123", unit=f"{boot}:123:456", proof=event)
+    writer.snapshot(fenced=change != "observer")
+    view = dict(
+        entries=[dict(**job, state="active", reason="live")],
+        through=3,
+        total=1,
+        unresolved=0,
+        approved=False,
+        evidence="verified",
+        manifest="restored",
+        session="session",
+    )
+    decision = dict(
+        kind="confirm",
+        flag=0,
+        verified=True,
+        phase="approved",
+        state="held",
+        session="session",
+    )
+    (tmp_path / "recovery-approval.json").write_text(json.dumps(decision))
+    if change == "approval":
+        decision["state"] = "running"
+
+    def command(name, code=0):
+        return dict(kind="client", command=name, returncode=code)
+
+    def operation(name, reply):
+        return dict(kind="recovery", operation=name, generation=2, exit=0, reply=reply)
+
+    events = [
+        command("server-resume"),
+        command("server-resume", 0 if change == "refusal" else 1),
+        operation("inspect", view),
+        operation("confirm", decision),
+        operation("inspect", dict(view, approved=True)),
+        command("server-status"),
+        command("server-resume"),
+    ]
+    if change == "resume":
+        events.pop()
+    (tmp_path / "events.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events)
+    )
+    restored = dict(**job, receipt=receipt)
+    if change == "attempt":
+        restored["attempt"] = "different"
+    elif change == "pid":
+        receipt["start_ticks"] += 1
+    elif change == "script":
+        receipt["script_sha256"] = "b" * 64
+    if change == "none":
+        _approval(tmp_path, "0.1.5", restored)
+    else:
+        with pytest.raises(RunError):
+            _approval(tmp_path, "0.1.4" if change == "downgrade" else "0.1.5", restored)

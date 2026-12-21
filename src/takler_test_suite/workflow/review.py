@@ -14,7 +14,7 @@ from ..harness.runtime import require
 from ..paths import ASSETS
 from .audit import reconcile
 from .definitions import Inputs, normalized_digest, validate_graph
-from .inputs import digest
+from .inputs import digest, paired_runtime
 from .ledger import check_schedule
 from .preview import _variants
 from .receipts import read
@@ -201,8 +201,13 @@ def review(root, report, row):
     )
     components = read(root, "components.json")
     require(
-        components["native_api"] == 9
-        and set(components["inputs"])
+        paired_runtime(
+            components["native_api"], components["packages"]["takler-core-native"]
+        ),
+        "Unrecognized workflow native version and service API pair",
+    )
+    require(
+        set(components["inputs"])
         == {
             "controlled.takler",
             "workflow_body.sh",

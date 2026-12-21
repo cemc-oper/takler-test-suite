@@ -33,6 +33,65 @@ def build_flow(jobs):
     return flow
 
 
+# The v1 service retains this snapshot for 120 seconds from capture.
+# Measuring from receipt gives a lower bound on its age, even after a UTC step.
+PAGE_RETENTION_SECONDS = 120
+EXPIRY_MARGIN_SECONDS = 2
+
+
+def check_expiry(evidence, probe, first, received, producer, downstream):
+    deadline = received + PAGE_RETENTION_SECONDS + EXPIRY_MARGIN_SECONDS
+    polls = []
+    while time.monotonic() < deadline:
+        continued = probe.ok("since")
+        require(
+            continued["nodes"][producer]["status"] == "complete"
+            and continued["nodes"][downstream]["status"] == "complete",
+            "Long session lost completed states",
+        )
+        age = time.monotonic() - received
+        polls.append(
+            {
+                "at_epoch": time.time(),
+                "elapsed_since_receipt_s": age,
+                "revision": continued["revision"],
+                "query_id": continued["query_id"],
+            }
+        )
+        evidence.record(
+            "session_lease_poll",
+            revision=continued["revision"],
+            original_page_expires_at=first["expires_at"],
+            elapsed_since_receipt_s=age,
+        )
+        time.sleep(min(10, max(0, deadline - time.monotonic())))
+
+    require(polls, "No evidence of session renewal before the expiry check")
+    age = time.monotonic() - received
+    expired = probe.ok(
+        "raw",
+        document={
+            "kind": "page_request",
+            "schema_version": 1,
+            "scope_path": "/session",
+            "field_groups": ["summary"],
+            "cursor": first["next_cursor"],
+        },
+    )
+    evidence.record(
+        "session_expiry",
+        elapsed_since_receipt_s=age,
+        original_page_expires_at=first["expires_at"],
+        response_kind=expired["kind"],
+        code=expired.get("code"),
+    )
+    require(
+        expired["kind"] == "error" and expired.get("code") == "snapshot_expired",
+        "Expected snapshot_expired after the original page retention period",
+    )
+    return polls, expired
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs, Probe(evidence, service) as probe:
         flow = build_flow(jobs)
@@ -50,6 +109,7 @@ def run(evidence, service):
                 "field_groups": ["summary"],
             },
         )
+        received = time.monotonic()
         require(
             first["next_cursor"], "Need a real continuation cursor for expiry check"
         )
@@ -105,47 +165,8 @@ def run(evidence, service):
         jobs.phase("jobs-complete", {producer: "complete", downstream: "complete"})
         converged = probe.ok("since")
 
-        deadline = (
-            datetime.fromisoformat(
-                first["expires_at"].replace("Z", "+00:00")
-            ).timestamp()
-            + 2
-        )
-        polls = []
-        while time.time() < deadline:
-            continued = probe.ok("since")
-            require(
-                continued["nodes"][producer]["status"] == "complete"
-                and continued["nodes"][downstream]["status"] == "complete",
-                "Long session lost completed states",
-            )
-            polls.append(
-                {
-                    "at_epoch": time.time(),
-                    "revision": continued["revision"],
-                    "query_id": continued["query_id"],
-                }
-            )
-            evidence.record(
-                "session_lease_poll",
-                revision=continued["revision"],
-                original_page_expires_at=first["expires_at"],
-            )
-            time.sleep(min(10, max(0, deadline - time.time())))
-
-        expired = probe.ok(
-            "raw",
-            document={
-                "kind": "page_request",
-                "schema_version": 1,
-                "scope_path": "/session",
-                "field_groups": ["summary"],
-                "cursor": first["next_cursor"],
-            },
-        )
-        require(
-            expired["kind"] == "error" and expired["code"] == "snapshot_expired",
-            "Old summary page remained valid past its retention period",
+        polls, expired = check_expiry(
+            evidence, probe, first, received, producer, downstream
         )
         live = probe.ok("detail", path=producer, groups=["runtime"])
         require(

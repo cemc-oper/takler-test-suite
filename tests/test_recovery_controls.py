@@ -1,10 +1,18 @@
+import hashlib
+import json
 import tomllib
 
 import pytest
 
 from takler_test_suite.harness.runtime import RunError
 from takler_test_suite.paths import ASSETS
-from takler_test_suite.recovery.controls import CASES, RULES, concurrency, frozen
+from takler_test_suite.recovery.controls import (
+    CASES,
+    RULES,
+    check_backup,
+    concurrency,
+    frozen,
+)
 
 
 def test_control_budget_and_source_identity():
@@ -71,3 +79,64 @@ def test_controls_reject_foreign_or_missing_samples(fault):
         intervals["b"]["bound_start_ns"] = 10
     with pytest.raises(RunError):
         concurrency(journal, 2, 1)
+
+
+@pytest.mark.parametrize("approved", [False, True])
+@pytest.mark.parametrize(
+    "changed",
+    ["none", "report", "selection", "bytes", "digest", "previous", "fallback"],
+)
+def test_previous_generation_follows_actual_backup(tmp_path, approved, changed):
+    def write(name, data):
+        (tmp_path / (name + ".json")).write_text(json.dumps(data))
+
+    def generation(name):
+        raw = json.dumps({"saved_at": name}).encode()
+        meta = dict(saved_at=name, sha256=hashlib.sha256(raw).hexdigest())
+        write(name + ".checkpoint", meta)
+        return raw, meta
+
+    raw, previous = generation("first")
+    if approved:
+        raw, previous = generation("approved")
+        write(
+            "recovery-approval",
+            dict(phase="approved", verified=True, snapshot=previous["sha256"]),
+        )
+    _, primary = generation("second")
+    name = "approved" if approved else "first"
+    (tmp_path / f"private-{name}.check").write_bytes(
+        raw + (b" " if changed == "previous" else b"")
+    )
+    backup = dict(previous)
+    if changed == "digest":
+        backup["sha256"] = primary["sha256"]
+    write("first-backup.checkpoint", backup)
+    (tmp_path / "private-first-backup.check").write_bytes(
+        raw + (b" " if changed == "bytes" else b"")
+    )
+    other = "first" if approved else "second"
+    write(
+        "report",
+        dict(
+            checks=dict(
+                primary_saved_at=primary["saved_at"],
+                backup_saved_at=other if changed == "report" else previous["saved_at"],
+            )
+        ),
+    )
+    write(
+        "recovered-3.status",
+        dict(
+            restore_summary=dict(
+                source="backup",
+                fallback=changed != "fallback",
+                saved_at=other if changed == "selection" else previous["saved_at"],
+            )
+        ),
+    )
+    if changed == "none":
+        check_backup(tmp_path, approved=approved)
+    else:
+        with pytest.raises(RunError, match="generation or reported save time"):
+            check_backup(tmp_path, approved=approved)

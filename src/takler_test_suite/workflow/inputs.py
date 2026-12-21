@@ -13,6 +13,11 @@ from ..harness.runtime import EnvironmentBlocked
 from ..paths import ASSETS
 
 
+def paired_runtime(api, distribution):
+    """Support archived S4 workflow evidence and the S5 recovery runtime."""
+    return type(api) is int and (api, distribution) in ((9, "0.1.4"), (10, "0.1.5"))
+
+
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
@@ -53,21 +58,21 @@ def components(service):
         from takler.client.results import wait_for_result
 
         TaklerBackend()
-        if (
-            native.SERVICE_API != 9
-            or not callable(preflight)
-            or not callable(wait_for_result)
-        ):
-            raise EnvironmentBlocked(
-                "EXE-004 needs the paired monitor, preflight and result reader"
-            )
         packages = {
             key: version(key) for key in ("takler", "takler-core-native", "takflow")
         }
+        if not paired_runtime(native.SERVICE_API, packages["takler-core-native"]):
+            raise EnvironmentBlocked(
+                "EXE-004 requires takler-core-native 0.1.4 with API 9 or 0.1.5 with API 10"
+            )
+        if not callable(preflight) or not callable(wait_for_result):
+            raise EnvironmentBlocked(
+                "EXE-004 needs the paired monitor, preflight and result reader"
+            )
         jobspec = str(contract_version())
     except (ImportError, AttributeError, PackageNotFoundError) as exc:
         raise EnvironmentBlocked(
-            "EXE-004 needs the workflow group and paired Takler with native service API 9"
+            "EXE-004 needs the workflow group and paired Takler with native service API 9 or 10"
         ) from exc
     service.env["PATH"] = f"{binary.parent}:{service.env['PATH']}"
     service.env["PYTHONDONTWRITEBYTECODE"] = "1"

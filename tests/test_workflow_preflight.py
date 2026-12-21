@@ -20,8 +20,24 @@ from takler_test_suite.workflow.definitions import (
     takflow_definition,
     validate_graph,
 )
-from takler_test_suite.workflow.inputs import select
+from takler_test_suite.workflow.inputs import paired_runtime, select
 from takler_test_suite.workflow.preview import check_previews, observe_effects
+
+
+@pytest.mark.parametrize(
+    ("api", "distribution", "expected"),
+    [
+        (9, "0.1.4", True),
+        (10, "0.1.5", True),
+        (9, "0.1.5", False),
+        (10, "0.1.4", False),
+        ("10", "0.1.5", False),
+        (10.0, "0.1.5", False),
+        (11, "0.1.5", False),
+    ],
+)
+def test_workflow_requires_a_known_native_release(api, distribution, expected):
+    assert paired_runtime(api, distribution) is expected
 
 
 @pytest.fixture

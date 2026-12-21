@@ -26,6 +26,13 @@ def build_flow(jobs):
     return flow
 
 
+def force(evidence, service, label, state, *targets, expected):
+    flag = "--recursive=false" if service.client_kind == "go" else "--no-recursive"
+    return batch(
+        evidence, service, label, "force", flag, state, *targets, expected=expected
+    )
+
+
 def run(evidence, service):
     with Jobs(evidence, service) as jobs:
         flow = build_flow(jobs)
@@ -41,12 +48,10 @@ def run(evidence, service):
             {a: "active", b: "active", waiting: "queued", manual: "queued"},
         )
         jobs.usage(initial, "/forced", [a, b])
-        first = batch(
+        first = force(
             evidence,
             service,
             "force-active",
-            "force",
-            "--no-recursive",
             "active",
             a,
             waiting,
@@ -70,12 +75,10 @@ def run(evidence, service):
         exited_key = jobs.action(initial, a, "quiet")
         expected = {exited_key: "quiet"}
         jobs.phase("process-exited-before-force", {a: "active", b: "active"})
-        second = batch(
+        second = force(
             evidence,
             service,
             "force-complete",
-            "force",
-            "--no-recursive",
             "complete",
             a,
             flag,

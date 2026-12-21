@@ -13,7 +13,7 @@ from ..harness.handoff import classify, clock_changes
 from ..harness.runtime import require
 from ..harness.monitoring.qualification import digest
 from ..paths import ROOT
-from .controls import CASES, check_service, concurrency, read
+from .controls import CASES, check_backup, check_service, concurrency, read
 
 PRECHECK = "s5-delivery-precheck"
 DELIVERY = "wsl-delivery"
@@ -303,6 +303,8 @@ def audit(precheck, delivery, release):
                     case, (*OTHER_JOBS.get(case, (0, 0)), 0)
                 )
                 spans = lifetimes(folder, report, release, codes)
+                if case == "RCV-002" and report["result"] == "passed":
+                    check_backup(folder, approved=True)
                 require(end < min(a for a, b in spans), "Overlapping runs")
                 end = max(b for a, b in spans)
                 data.update(services=len(spans), jobs=count)

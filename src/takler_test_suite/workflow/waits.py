@@ -12,6 +12,7 @@ import time
 
 from ..full_monitor.batch import private
 from ..harness.runtime import require
+from ..recovery.receipts import digest as receipt_digest
 from .inputs import digest
 from .receipts import read
 from .wait_handoff import handoff
@@ -42,7 +43,110 @@ async def native(root, kind):
     require(set(records.items) == set(NATIVE), "Incomplete native checks")
 
 
-def _handoff(root):
+def _approval(root, native, restored):
+    """Reconcile the protected restart separately from the historical wait controls."""
+    events = [
+        json.loads(line) for line in (root / "events.jsonl").read_text().splitlines()
+    ]
+    decisions = [e for e in events if e["kind"] == "recovery"]
+    commands = [
+        (e["operation"], e["exit"])
+        if e["kind"] == "recovery"
+        else (e["command"], e["returncode"])
+        for e in events
+        if e["kind"] == "recovery"
+        or (
+            e["kind"] == "client" and e["command"] in ("server-resume", "server-status")
+        )
+    ]
+    if native == "0.1.4":
+        require(
+            commands == [("server-resume", 0)] * 2
+            and not (root / "recovery-approval.json").exists()
+            and not (root / "receipts.json").exists(),
+            "Unexpected S4 recovery evidence",
+        )
+        return
+    require(
+        native == "0.1.5"
+        and commands
+        == [
+            ("server-resume", 0),  # Cancel the manual halt before restarting.
+            ("server-resume", 1),
+            ("inspect", 0),
+            ("confirm", 0),
+            ("inspect", 0),
+            ("server-status", 0),
+            ("server-resume", 0),
+        ]
+        and all(e["generation"] == 2 for e in decisions),
+        "Missing refusal, approval or explicit resume on the restored service",
+    )
+    before, approval, after = [e["reply"] for e in decisions]
+    require(
+        not before["approved"]
+        and before["total"] == len(before["entries"]) == 1
+        and before["through"] == 3
+        and not before["unresolved"]
+        and before["evidence"]
+        and before["manifest"]
+        and after == dict(before, approved=True)
+        and approval == read(root, "recovery-approval.json")
+        and approval["session"] == before["session"]
+        and approval["kind"] == "confirm"
+        and approval["flag"] == 0
+        and approval["phase"] == "approved"
+        and approval["verified"]
+        and approval["state"] == "held",
+        "Approval did not preserve the paused inventory",
+    )
+    _approved_job(root, restored, before)
+
+
+def _approved_job(root, restored, inventory):
+    entry = inventory["entries"][0]
+    history = read(root, "receipts.json")
+    # This is an archived snapshot. Only the live checker can attest freshness.
+    core = {
+        k: v
+        for k, v in history.items()
+        if k not in ("observed_ns", "utc_ns", "revision")
+    }
+    require(
+        receipt_digest(core) == history["revision"]
+        and history["format"] == 1
+        and history["source"] == "local"
+        and history["scope"] == root.name
+        and history["submitter"] == "controlled"
+        and history["fenced"] is True
+        and history["first"] == 1
+        and history["through"] == inventory["through"]
+        and len(history["pages"]) == 1
+        and history["pages"][0]["last"]
+        and history["pages"][0]["number"] == 1,
+        "Incomplete controlled submission history",
+    )
+    rows = history["pages"][0]["rows"]
+    info = restored["receipt"]
+    unit = f"{history['boot_id']}:{info['pid']}:{info['start_ticks']}"
+    require(
+        entry["state"] == "active"
+        and entry["reason"] == "live"
+        and [(r["seq"], r["event"]) for r in rows]
+        == [(1, "intent"), (2, "accepted"), (3, "started")]
+        and len({r["ticket"] for r in rows}) == 1
+        and all(
+            r[key] == restored[key]
+            for r in [entry, *rows]
+            for key in ("path", "generation", "attempt")
+        )
+        and rows[0]["proof"] == receipt_digest(info["script_sha256"])
+        and all(r["job"] == str(info["pid"]) and r["unit"] == unit for r in rows[1:]),
+        "Approved identity differs from the original live job",
+    )
+
+
+def _handoff(root, native):
     report = read(root, "report.json")
     require(
         report["result"] == "passed"
@@ -59,6 +163,7 @@ def _handoff(root):
         read(root, label + ".json")
         for label in ("unknown", "restored", "init", "conflict")
     )
+    _approval(root, native, after)
     receipt = before["receipt"]
     pid = receipt["pid"]
     [exit_record] = read(root, "kernel-exits.json").values()
@@ -165,11 +270,11 @@ def _row(kind, group, key, item):
     return row
 
 
-def _records(root, kind):
+def _records(root, kind, native):
     folder = root / kind
     [external] = [p for p in folder.glob("wait-*") if p.is_dir() and not p.is_symlink()]
     require(re.fullmatch(r"wait-[a-z0-9_]{8}", external.name), "Unexpected run name")
-    _handoff(external)
+    _handoff(external, native)
     rows = []
     for group, directory, cases in (
         ("native", folder, NATIVE),
@@ -193,7 +298,8 @@ def replay(root):
     root = private(root)
     index = read(root, "index.json")
     require(_files(root) == index["files"], "Missing or changed waiting evidence")
-    return [row for kind in KINDS for row in _records(root, kind)]
+    native = index["packages"]["takler-core-native"]
+    return [row for kind in KINDS for row in _records(root, kind, native)]
 
 
 def run(root):

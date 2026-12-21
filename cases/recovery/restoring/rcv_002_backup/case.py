@@ -67,7 +67,7 @@ def run(evidence, service):
             {seed_path: "complete", primary_path: "complete"},
         )
         backup = service.checkpoint.with_name(service.checkpoint.name + ".b")
-        backup_raw, _ = checkpoint(
+        backup_raw, backup_info = checkpoint(
             evidence, backup, "first-backup", {seed_path: "complete"}
         )
         require(
@@ -148,7 +148,7 @@ def run(evidence, service):
             **checks,
             backup_is_previous_generation=True,
             primary_saved_at=second["saved_at"],
-            backup_saved_at=first["saved_at"],
+            backup_saved_at=backup_info["saved_at"],
             backup_fallback_halted=True,
             primary_only_nodes_absent=True,
             both_corrupt_startup_refused=True,

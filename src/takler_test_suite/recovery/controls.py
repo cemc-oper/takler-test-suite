@@ -120,17 +120,45 @@ def concurrency(journal, jobs, capacity):
     )
 
 
+def check_backup(path, *, approved):
+    """Check the generation actually rotated into the backup, including its timestamp."""
+    first = read(path, "first.checkpoint")
+    second = read(path, "second.checkpoint")
+    generation = "approved" if approved else "first"
+    previous = read(path, "approved.checkpoint") if approved else first
+    if approved:
+        decision = read(path, "recovery-approval")
+        require(
+            decision["verified"] is True
+            and decision["phase"] == "approved"
+            and decision["snapshot"] == previous["sha256"] != first["sha256"],
+            "Approval did not publish the previous generation",
+        )
+    backup = read(path, "first-backup.checkpoint")
+    original = (path / "private-first-backup.check").read_bytes()
+    chosen = read(path, "recovered-3.status")["restore_summary"]
+    checks = read(path, "report")["checks"]
+    require(
+        chosen["source"] == "backup"
+        and chosen["fallback"] is True
+        and original == (path / f"private-{generation}.check").read_bytes()
+        and hashlib.sha256(original).hexdigest()
+        == backup["sha256"]
+        == previous["sha256"]
+        != second["sha256"]
+        and checks["backup_saved_at"]
+        == chosen["saved_at"]
+        == backup["saved_at"]
+        == previous["saved_at"]
+        == json.loads(original)["saved_at"]
+        and checks["primary_saved_at"] == second["saved_at"],
+        "Backup generation or reported save time differs",
+    )
+
+
 def facts(path, case):
     if case == "RCV-002":
-        chosen = read(path, "recovered-3.status")["restore_summary"]
-        require(
-            chosen["source"] == "backup"
-            and chosen["fallback"]
-            and read(path, "first.checkpoint")["sha256"]
-            == read(path, "first-backup.checkpoint")["sha256"]
-            != read(path, "second.checkpoint")["sha256"],
-            "Not the previous generation",
-        )
+        check_backup(path, approved=False)
     elif case == "RCV-003":
         crash = read(path, "crash-timeline")
         require(
