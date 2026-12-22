@@ -15,6 +15,7 @@ from takler.logging.backends import get_backend
 from takler_core_native import takler_core_native as native
 
 from takler_test_suite.harness.capacity import descendants
+from takler_test_suite.harness.installed_runtime import pinned_service
 from takler_test_suite.paths import ROOT
 
 from .clock import CLOCK_NAME, monotonic
@@ -60,7 +61,7 @@ def environment():
     )
     return dict(
         suite=revision(ROOT),
-        takler=revision(Path(takler.__file__).resolve().parents[2]),
+        takler=pinned_service() or revision(Path(takler.__file__).resolve().parents[2]),
         lock_sha256=hashlib.sha256((ROOT / "uv.lock").read_bytes()).hexdigest(),
         replay_sha256=source_digest(Path(__file__).parent),
         takler_sha256=source_digest(Path(takler.__file__).resolve().parent),

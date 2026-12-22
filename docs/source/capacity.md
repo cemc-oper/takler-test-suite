@@ -62,6 +62,21 @@ SCENARIO_MONITOR_CONFIG="$PWD/assets/monitoring.toml" \
 
 checkpoint 的文件创建和重命名事件给出从外部观测到的写入区间。测量时区分摘要可用、根详情可用和 TUI 首屏。共享主机上的响应时间受同机负载影响，RSS 汇总也可能重复计算共享页。通用报告字段见[运行报告与证据](reports.md)，归档前按[排错与清理](troubleshooting.md)检查本轮运行证据。
 
+## 安装版测量
+
+CAP-005 至 CAP-008 也可使用配套主包和统一 Core 的隔离安装。先独立核实整套制品及目标 ABI，再将 `SCENARIO_TAKLER_MANIFEST` 设为对应的 `manifest.json` 绝对路径，将 `SCENARIO_TAKLER_MANIFEST_SHA256` 设为预先固定的摘要。两个变量须同时设置。用该安装的解释器直接运行套件，避免环境同步改变被测包。套件先校验清单及实装文件，再记录提交、清单摘要、库摘要与进程证据。包内多余文件、错误版本、路径遮蔽或残留独立扩展都会使检查失败。两项均未设置时沿用源码仓库的检查。
+
+普通摘要计量独立于容量窗口。用 `takler_test_suite.harness.benchmark_install` 核对 9 个环境。`PATHS` 是角色到独立 Python 可执行文件绝对路径的 JSON 映射。S5 使用 `s5-pure`、`s5-standalone`、`s5-core` 和 `s5-full`。S6 使用 `s6-pure`、`s6-combined` 和 `s6-standalone`，最后一组使用旧接收器。`s5-server` 和 `s6-server` 均为带套件、主包与配套 Core 的服务环境。`OLD` 和 `NEW` 分别为可信清单的路径，`TOOLS` 是服务仓库下的 `native/tools/reference`。保留独立运行目录及失败记录。
+
+```bash
+"$PYTHON" -IB -m takler_test_suite.harness.benchmark_install \
+    "$PATHS" "$OLD" "$NEW" "$TOOLS/summary.py" > "$PRIVATE/installs.json"
+"$PYTHON" -IB -m takler_test_suite.harness.process_comparison \
+    "$PRIVATE/jobs" grpc "$TOOLS/process_cost.py"
+```
+
+短作业分别用两套服务解释器和两种传输运行。记录启动至可用、首次状态查询、三个成功上报以及一个错误尝试的拒绝，按进程号、作业身份、独立退出观察和实际状态变化复核。私有产物包含路径和凭据，只导出汇总。
+
 ## CAP-005 合成窗口回放
 
 默认使用 12 叶小树，具体选项见[场景参考](_generated/cases/cap-005.md)。以下命令依次校验输入、执行小树回放和预览基线计划。
