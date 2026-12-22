@@ -77,6 +77,21 @@ CAP-005 至 CAP-008 也可使用配套主包和统一 Core 的隔离安装。先
 
 短作业分别用两套服务解释器和两种传输运行。记录启动至可用、首次状态查询、三个成功上报以及一个错误尝试的拒绝，按进程号、作业身份、独立退出观察和实际状态变化复核。私有产物包含路径和凭据，只导出汇总。
 
+### 离线复算安装版测量
+
+`benchmark_review` 读取 S6 固定的两种树形、两种传输、首次与复用记录，不启动服务。归档后从套件仓库根目录执行。`PRIVATE` 指向私有批次的根目录，`TABLES` 指向脱敏 CSV，`PIN` 来自独立保管的复核清单摘要。
+
+```bash
+"$PYTHON" -IB -m takler_test_suite.harness.benchmark_review \
+    --reference "$PRIVATE/records/656/reference.json" --digest "$PIN" \
+    --bounds "$PRIVATE/records/653c-wave.json" \
+    --runs-dir "$PRIVATE/runs" --tables "$TABLES"
+```
+
+复核清单的 `control`、`candidate`、`go`、`bounds` 分别固定两份发行清单、Go 程序和同版界限的 SHA-256。对九组安装记录逐一去掉 `probe.pid`，用 `json.dumps(records, sort_keys=True).encode()` 计算 SHA-256，写入 `installed`。`batches` 的键为 `query-control`、`process-control`、`query-measure`、`process-measure` 和 `query-repeat`。每项保留 `name` 子目录及原始 `frozen.json` 的 `sha256`。这些值必须与批前保存的安装记录、计划和归档清单核对。先验证原始文件清单，不用待核对的结果表生成可信摘要。
+
+复核器检查实际加载、页字节与顺序、会话和构建、命令输出、就绪、作业收据、采样及清理。第零轮只作预热。四轮同版差值的绝对值最大值是本机波动界限。正式差值中位数须越过界限，且至少三对同向才能确认增减。主批中开销升高的查询另取反向补测，保留原判。本次补测选择只适用于这批已固定的查询组合。中断批、诊断计时、完整监控均单列。命令成功表示证据和已公布统计可以复算，仍须按每个指标的判定解读收益与风险。
+
 ## CAP-005 合成窗口回放
 
 默认使用 12 叶小树，具体选项见[场景参考](_generated/cases/cap-005.md)。以下命令依次校验输入、执行小树回放和预览基线计划。
