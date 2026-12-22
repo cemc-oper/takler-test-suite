@@ -233,3 +233,37 @@ SCENARIO_FULL_MONITOR=large uv run --locked python -B run.py --runs-dir "$root/l
 [并发试验记录](monitor-admission.md)给出旧历史失效时首读、确认、受理与继续追赶的逐轮结果。
 
 [正式监控矩阵](monitor-matrix.md)说明产品客户端的 96 窗预览、执行、独立复算、配对复测和脱敏导出。
+
+### 安装版完整监控与默认检查点复核
+
+在 Linux 上为 CAP-007 和 [CAP-008](checkpoint-results.md) 使用同一套已核验的主包、Core 和 Go 监控程序。首读、追赶和稳态均来自完整 Monitor 会话，不能当作普通摘要的解码调用。按前面的方法设置制品清单和摘要。在干净的测量环境用下列命令冻结输入。`RUNS` 是存放活跃测量的现有父目录，`PRIVATE` 是独立的私有记录目录。把输出的 SHA-256 另存为可信的 `REFERENCE_SHA256`。
+
+```bash
+umask 077
+"$PYTHON" -IB -c 'import json,sys
+from pathlib import Path
+from takler_test_suite.harness.installed_monitor import reference
+print(json.dumps(reference(Path(sys.argv[1])),sort_keys=True))' "$RUNS" > "$PRIVATE/reference.json"
+sha256sum "$PRIVATE/reference.json"
+```
+
+为每个新批次选择新目录 `BATCH`。在独立终端先启动外部采样，记录文件必须建在批次外。采样只跟踪该批资源日志中出现的 PID 和启动时刻。原始参数和环境变量不会写入记录。
+
+```bash
+"$REVIEW_PYTHON" -IB -m takler_test_suite.harness.installed_readers \
+    --runs-dir "$BATCH" --go "$SCENARIO_GO_MONITOR" \
+    --output "$PRIVATE/$NAME-clients.jsonl" --stop "$PRIVATE/$NAME.exit"
+```
+
+测量终端按原计划串行执行。分别用 `takler_test_suite.full_monitor.batch` 和 `takler_test_suite.checkpoints.batch` 的 `--execute --runs-dir "$BATCH"`，将进程退出码写入对应的 `$PRIVATE/$NAME.exit` 供采样结束。复核时使用包含复核器的解释器。以下以 CAP-007 为例。
+
+```bash
+"$REVIEW_PYTHON" -IB -m takler_test_suite.harness.installed_monitor \
+    --manifest "$SCENARIO_TAKLER_MANIFEST" --reference "$PRIVATE/reference.json" \
+    --digest "$REFERENCE_SHA256" --monitor "$BATCH" --clients "$PRIVATE/$NAME-clients.jsonl" \
+    > "$PRIVATE/$NAME-review.json"
+```
+
+CAP-008 将 `--monitor` 改为 `--checkpoints`。若正式投放期 `[0, 60000)` 毫秒内有墙钟以外的压力标记，按原轮次复测整个受影响区块一次。稳定组和冷启动组分别选 `--repeat ROUND P04` 与 `--repeat ROUND P08`，都要带 `--repeat-from "$BATCH"`。每个复测也独立采样。离线复核命令逐个附加 `--repeat 重测目录 重测客户端记录`。复核器验证主批指纹和复测归属，另列复测结果。
+
+复核器沿用原门限和原始视图对账，交叉检查每个客户端的程序、进程、时间和资源。一次进程观察只能说明该时刻的加载情况。另行核对默认完整校验、窗内保存形成的备份和停机主文件，逐份确认独立恢复仍暂停。先在原文件系统复算，再按文件摘要核对归档。跨文件系统后 inode 会变化，归档副本无法替代写入时的 inode 证据。输出中的 `passed` 仅反映主批性能是否全部达标。证据缺失或行为失败时命令报错，不给出通过结论。
