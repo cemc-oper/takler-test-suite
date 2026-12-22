@@ -15,6 +15,7 @@ from ..catalog import load_catalog
 from ..loader import load_entry
 from ..probe import Probe
 from ..runner import execute
+from ..pairing import monitor_pair as monitor_pair
 from ..runtime import require
 from ..security import secure
 from .qualification import CONFIG, digest
@@ -60,7 +61,12 @@ import takler_core_native as native
 from takler.client import TaklerServiceClient
 
 source = Path(takler.__file__).parent
-binary = next(Path(native.__file__).parent.glob('*.so'))
+binary = Path(native.takler_core_native.__file__)
+summary = getattr(native, "SUMMARY_API", None)
+if summary is not None:
+    from takler._native.capabilities import supports_summary
+    if not supports_summary(native):
+        raise RuntimeError("Invalid summary receiver")
 def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 print(json.dumps(dict(
@@ -68,19 +74,10 @@ print(json.dumps(dict(
     client=checksum(source/'client'/'service_client.py'),
     monitor=hasattr(TaklerServiceClient, 'open_monitor'),
     recovery=hasattr(TaklerServiceClient, 'recovery'),
-    native=checksum(binary), api=native.SERVICE_API,
+    native=checksum(binary), api=native.SERVICE_API, summary_api=summary,
     distribution=importlib.metadata.version("takler-core-native"),
 )))
 """
-
-
-def monitor_pair(info):
-    """Accept the two measured monitor releases, including historical S4 reports."""
-    return info["monitor"] is True and (
-        info["api"],
-        info["distribution"],
-        info.get("recovery", False),
-    ) in ((9, "0.1.4", False), (10, "0.1.5", True))
 
 
 def identify(binary, version):

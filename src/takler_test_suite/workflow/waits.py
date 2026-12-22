@@ -13,6 +13,7 @@ import time
 from ..full_monitor.batch import private
 from ..harness.runtime import require
 from ..recovery.receipts import digest as receipt_digest
+from ..harness.pairing import RELEASES, installed_release, paired_runtime
 from .inputs import digest
 from .receipts import read
 from .wait_handoff import handoff
@@ -59,7 +60,8 @@ def _approval(root, native, restored):
             e["kind"] == "client" and e["command"] in ("server-resume", "server-status")
         )
     ]
-    if native == "0.1.4":
+    require(native in RELEASES, "Unknown waiting runtime")
+    if not RELEASES[native].recovery:
         require(
             commands == [("server-resume", 0)] * 2
             and not (root / "recovery-approval.json").exists()
@@ -68,8 +70,7 @@ def _approval(root, native, restored):
         )
         return
     require(
-        native == "0.1.5"
-        and commands
+        commands
         == [
             ("server-resume", 0),  # Cancel the manual halt before restarting.
             ("server-resume", 1),
@@ -299,11 +300,22 @@ def replay(root):
     index = read(root, "index.json")
     require(_files(root) == index["files"], "Missing or changed waiting evidence")
     native = index["packages"]["takler-core-native"]
+    # Earlier wait indexes recorded the distribution alone.
+    require(native in RELEASES, "Unknown waiting runtime")
+    require(
+        paired_runtime(
+            index.get("native_api", RELEASES[native].service),
+            native,
+            index.get("summary_api"),
+        ),
+        "Invalid waiting runtime pairing",
+    )
     return [row for kind in KINDS for row in _records(root, kind, native)]
 
 
 def run(root):
     root = private(root)
+    release = installed_release()
     root.mkdir(mode=0o700, parents=True)
     os.environ["TZ"] = "UTC"
     time.tzset()
@@ -313,6 +325,8 @@ def run(root):
         asyncio.run(native(folder, kind))
         handoff(folder, kind)
     index = dict(
+        native_api=release.service,
+        summary_api=release.summary,
         packages={name: version(name) for name in ("takler", "takler-core-native")},
         controls={
             p.name: digest(p) for p in sorted(Path(__file__).parent.glob("wait*.py"))

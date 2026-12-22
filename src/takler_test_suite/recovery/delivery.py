@@ -10,6 +10,7 @@ from itertools import pairwise
 import tomllib
 
 from ..harness.handoff import classify, clock_changes
+from ..harness.pairing import installed_release
 from ..harness.runtime import require
 from ..harness.monitoring.qualification import digest
 from ..paths import ROOT
@@ -350,7 +351,7 @@ def candidate():
         orvix=Path(os.environ["SCENARIO_ORVIX_BIN"]),
     )
     require(
-        native.SERVICE_API == 10
+        installed_release().recovery
         and all(p.is_absolute() and os.access(p, os.X_OK) for p in programs.values()),
         "Missing paired program",
     )

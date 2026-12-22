@@ -202,7 +202,9 @@ def review(root, report, row):
     components = read(root, "components.json")
     require(
         paired_runtime(
-            components["native_api"], components["packages"]["takler-core-native"]
+            components["native_api"],
+            components["packages"]["takler-core-native"],
+            components.get("summary_api"),
         ),
         "Unrecognized workflow native version and service API pair",
     )

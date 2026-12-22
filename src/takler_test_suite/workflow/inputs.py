@@ -9,13 +9,9 @@ import subprocess
 import time
 
 from ..harness.forecast import REQUIREMENTS
+from ..harness.pairing import installed_release, paired_runtime as paired_runtime
 from ..harness.runtime import EnvironmentBlocked
 from ..paths import ASSETS
-
-
-def paired_runtime(api, distribution):
-    """Support archived S4 workflow evidence and the S5 recovery runtime."""
-    return type(api) is int and (api, distribution) in ((9, "0.1.4"), (10, "0.1.5"))
 
 
 def digest(path):
@@ -61,10 +57,12 @@ def components(service):
         packages = {
             key: version(key) for key in ("takler", "takler-core-native", "takflow")
         }
-        if not paired_runtime(native.SERVICE_API, packages["takler-core-native"]):
+        try:
+            release = installed_release()
+        except ValueError as exc:
             raise EnvironmentBlocked(
-                "EXE-004 requires takler-core-native 0.1.4 with API 9 or 0.1.5 with API 10"
-            )
+                "EXE-004 requires a known Core and receiver pair"
+            ) from exc
         if not callable(preflight) or not callable(wait_for_result):
             raise EnvironmentBlocked(
                 "EXE-004 needs the paired monitor, preflight and result reader"
@@ -90,6 +88,7 @@ def components(service):
         packages=packages,
         jobspec=jobspec,
         native_api=native.SERVICE_API,
+        summary_api=release.summary,
         native_sha256=digest(Path(native.takler_core_native.__file__)),
         orvix=dict(version=orvix, binary=str(binary), sha256=digest(binary)),
         child=dict(

@@ -138,3 +138,34 @@ def test_handoffs_need_ordered_and_verified_process_exit(damage):
         )
     with pytest.raises(ValueError, match="cleanup"):
         closed(events, 2)
+
+
+def test_combined_receiver_pair_requires_both_api_numbers():
+    from takler_test_suite.harness.pairing import paired_runtime
+
+    info = dict(
+        monitor=True, recovery=True, distribution="0.1.6", api=10, summary_api=1
+    )
+    assert pair.monitor_pair(info)
+    assert paired_runtime(10, "0.1.6", 1)
+    assert not paired_runtime(10, "0.1.6")
+    for change in (
+        dict(distribution="0.1.5"),
+        dict(distribution="0.1.7"),
+        dict(api=10.0),
+        dict(recovery=1),
+        dict(summary_api=True),
+        dict(summary_api=2),
+        dict(summary_api=None),
+    ):
+        assert not pair.monitor_pair(info | change)
+
+
+def test_incomplete_combined_receiver_is_not_an_installed_release(monkeypatch):
+    from takler_test_suite.harness import pairing
+    import takler_core_native as native
+
+    assert pairing.installed_release() == pairing.RELEASES["0.1.6"]
+    monkeypatch.setattr(native.summary, "Kernel", None)
+    with pytest.raises(ValueError, match="Missing summary"):
+        pairing.installed_release()

@@ -3,6 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 
+from ..harness.pairing import installed_release
 from ..harness.runtime import require
 from ..harness.security import secure
 from .local import process_unit
@@ -11,11 +12,8 @@ from .receipts import Journal, Ticket, read_history
 
 
 def prepare(evidence, service):
-    from takler_core_native import SERVICE_API
-
-    require(SERVICE_API in (9, 10), "Unknown recovery pairing")
     service.receipts = None
-    if SERVICE_API == 9:
+    if not installed_release().recovery:
         return
     secure(evidence, service)
     source = evidence.directory / "receipts.json"
