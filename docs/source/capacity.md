@@ -180,6 +180,21 @@ done
 
 复核拒绝受理凭据、尝试或定义代次不符的样本。保留一份受理未知和另外 16 份在途记录，核对原报告、冒用身份和重复完成的结果。最后才处理受理未知的作业，验证它持有的名额只归还一次。在检查中一直保持恢复暂停。
 
+### 复核安装版的两组完整矩阵
+
+保留 CAP-005 的四个批次，按 `full-info`、`full-warning`、`full-loguru-info`、`full-loguru-warning` 存到同一私有目录。前两项使用标准库全矩阵，后两项分别用 Loguru 运行 `eps-force`。CAP-006 使用完整的 `candidate` 目录和独立的 `pairs` 读回结果。运行以下命令只读本次的原始记录与已核验的 wheel。使用包含复核器的套件解释器。`SUITE_COMMIT` 和 `SUITE_LOCK_SHA256` 取测量前记录的干净套件提交号及其 `uv.lock` 摘要，不能从待检批次自行推定。
+
+```bash
+umask 077
+"$REVIEW_PYTHON" -IB -m takler_test_suite.harness.installed_windows \
+    --manifest "$SCENARIO_TAKLER_MANIFEST" --checksum "$SCENARIO_TAKLER_MANIFEST_SHA256" \
+    --suite "$SUITE_COMMIT" --lock "$SUITE_LOCK_SHA256" \
+    --replay "$root/replay" --schedule "$root/candidate" --pairs "$root/pairs" \
+    > "$root/installed-windows.json"
+```
+
+复核器重算原始通道、独立 Ping、保存重叠、调度和在途身份，核对每窗实际监听进程、加载的库、启动次序和退出信号。每组各保留 16 个预热和 48 个正式结果。命令仅在两组均达标时退出 0。若证据不完整，保留错误和原始目录，停止汇总。就绪前崩溃、补测与不完整批次单列，不能从其他批次补足分母。
+
 ### 控制期间的回报与查询
 
 正常矩阵按固定顺序在控制返回后再上报。以下附加实验独立启动同一十万叶故障图，模拟外部提交方，使用真实回环 gRPC，和完整监控的读者可见时间分开报告。每轮需数 GiB 内存。只在资源充足时串行运行，每次指定新目录。命令不带 `--execute` 时仅读取记录。
