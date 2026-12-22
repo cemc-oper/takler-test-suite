@@ -70,3 +70,116 @@ def test_external_and_invalid_counts():
     for pages in (-1, True, 2.0, 1):
         with pytest.raises(ValueError):
             evidence.capture("client", inputs={}, pages=pages)
+
+
+def test_only_accept_published_counters():
+    from types import SimpleNamespace
+
+    client = SimpleNamespace(_last_summary=None)
+    with pytest.raises(ValueError, match="published"):
+        evidence.capture("client", inputs={}, client=client)
+    usage = client._last_summary = SimpleNamespace(
+        source="python", python_pages=3, native_pages=0, fallback_pages=0
+    )
+    record = evidence.capture("client", inputs={}, client=client)
+    assert record["published"] and record["query"]["pages"] == 3
+    with pytest.raises(ValueError, match="published"):
+        evidence.capture("client", inputs={}, client=client, pages=5)
+    usage.native_pages = 1
+    with pytest.raises(ValueError, match="Inconsistent"):
+        evidence.capture("client", inputs={}, client=client)
+    usage.source = "combined"
+    with pytest.raises(ValueError, match="Inconsistent"):
+        evidence.capture("client", inputs={}, client=client)
+
+
+@pytest.fixture
+def portable(tmp_path):
+    import json
+    from zipfile import ZipFile
+
+    prefix = tmp_path / "env"
+    program = prefix / "bin/python"
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"python")
+    site = prefix / "site-packages"
+    wheel = tmp_path / "takler-1-py3-none-any.whl"
+    with ZipFile(wheel, "w") as archive:
+        for name in (
+            "takler/__init__.py",
+            "takler/client.py",
+            "takler-1.dist-info/METADATA",
+        ):
+            archive.writestr(name, name)
+            path = site / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(name)
+    manifest = tmp_path / "manifest.json"
+    spec = dict(
+        wheel=wheel.name, version="1", sha256=evidence.artifact(wheel)["sha256"]
+    )
+    manifest.write_text(json.dumps(dict(format=2, packages=dict(takler=spec))))
+    packages = {n: dict(version=None, loaded=False) for n in evidence.PACKAGES}
+    packages["takler"] = dict(
+        version="1",
+        loaded=True,
+        site=str(site),
+        entry=evidence.artifact(site / "takler/__init__.py"),
+    )
+    record = dict(
+        program=evidence.artifact(program),
+        prefix=str(prefix),
+        inputs={},
+        role="client",
+        origins={"takler.client": str(site / "takler/client.py")},
+        schema=1,
+        packages=packages,
+        query=dict(receiver="python", pages=1, fallback=0),
+        published=True,
+    )
+    return record, dict(
+        program=program, inputs={}, manifests={"takler": manifest}, receiver="python"
+    )
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "source",
+        "payload",
+        "version",
+        "entry",
+        "command",
+        "dormant",
+        "residual",
+        "empty",
+        "unpublished",
+        "native",
+    ],
+)
+def test_bind_distributions_to_the_running_process(portable, defect):
+    record, args = portable
+    assert set(evidence.verify_install(record, **args)) == {"takler"}
+    package = record["packages"]["takler"]
+    if defect == "source":
+        record["origins"]["takler.client"] = __file__
+    elif defect == "payload":
+        Path(record["origins"]["takler.client"]).write_bytes(b"other")
+    elif defect == "version":
+        package["version"] = "2"
+    elif defect == "entry":
+        package["entry"] = evidence.artifact(__file__)
+    elif defect == "command":
+        args["command"] = __file__
+    elif defect == "dormant":
+        record["packages"]["takler_summary_kernel"]["version"] = "0.1.0"
+    elif defect == "residual":
+        record["packages"]["takler_core_native"]["unregistered"] = True
+    elif defect == "empty":
+        record["query"]["pages"] = 0
+    elif defect == "unpublished":
+        record["published"] = False
+    elif defect == "native":
+        args["native_required"] = True
+    with pytest.raises(ValueError):
+        evidence.verify_install(record, **args)
