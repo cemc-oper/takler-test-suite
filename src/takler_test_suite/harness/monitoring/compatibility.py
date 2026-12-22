@@ -153,6 +153,7 @@ def configure(service, cell, tools, *, tls=False):
     service.bin = tools[cell.server]["python"].parent
     client = tools[cell.client]
     service.probe_python = str(client["python"])
+    service.probe_manifest = client.get("manifest")
     service.client_bin = (
         client["cli"]
         if cell.language == "go"

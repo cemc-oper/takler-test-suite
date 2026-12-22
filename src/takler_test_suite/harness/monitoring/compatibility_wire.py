@@ -80,11 +80,14 @@ def v1(evidence, service):
     )
 
 
-def compare_capture(path, reference, row):
+def compare_capture(path, reference, row, *, expected_guard=None):
     lines = path.read_bytes().split(b"\n")
     require(lines[-1] == b"" and len(lines) == 6, "incomplete public tree")
     context, outside, service, guard = parse(lines[0])
-    require(context == "context" and outside == [] and guard is None, "root context")
+    require(
+        context == "context" and outside == [] and guard == expected_guard,
+        "root context",
+    )
     full = reference["completion"]
     require(
         row["position"] == {"tree": full["state_version"], "observation": 0}

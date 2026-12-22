@@ -28,6 +28,8 @@ class Probe:
                 "-B",
                 str(ASSETS / "query_probe.py"),
             ]
+            if manifest := getattr(service, "probe_manifest", None):
+                argv.extend(["--installed-manifest", str(manifest)])
         self.stderr = (evidence.directory / "probe-private.log").open("w")
         self.process = subprocess.Popen(
             [

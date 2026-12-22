@@ -18,6 +18,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--host")
 parser.add_argument("--port")
 parser.add_argument("--transport")
+parser.add_argument("--installed-manifest")
 args = parser.parse_args()
 client = TaklerServiceClient(
     args.host,
@@ -96,9 +97,17 @@ try:
         operation = request["operation"]
         try:
             if operation == "summary":
-                view = client.run_query_snapshot(
-                    scope_path=request.get("scope", "/"), depth=request.get("depth")
-                )
+                scope, depth = request.get("scope", "/"), request.get("depth")
+                if args.installed_manifest:
+                    from takler_test_suite.harness.summary_evidence import (
+                        installed_summary,
+                    )
+
+                    view = installed_summary(
+                        client, args.installed_manifest, scope, depth
+                    )
+                else:
+                    view = client.run_query_snapshot(scope_path=scope, depth=depth)
                 value = summary(view)
             elif operation == "since":
                 view = client.run_query_since(view)

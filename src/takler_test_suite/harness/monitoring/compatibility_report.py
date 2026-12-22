@@ -22,17 +22,22 @@ def lines(path):
     return list(map(json.loads, path.read_bytes().splitlines()))
 
 
-def result(root, cell, case):
+def result(root, cell, case, *, exit_codes=None):
     path = root / cell.name
     [directory] = list(path.glob(case.lower() + "-*/report.json"))
     doc = read(directory)
+    exited = (
+        read(path / "exit.json") == {"returncode": 0}
+        if exit_codes is None
+        else exit_codes.get(cell.name) == 0
+    )
     require(
         doc["result"] == "passed"
         and doc["case_id"] == case
         and doc["compatibility"] == cell.name
         and doc["client"] == cell.language
         and doc["transport"] == cell.transport
-        and read(path / "exit.json") == {"returncode": 0},
+        and exited,
         "missing or wrong compatibility result",
     )
     cleanup = doc["cleanup"]
