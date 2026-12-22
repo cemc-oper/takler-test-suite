@@ -30,3 +30,14 @@ done
 基线不执行恢复放行。检查点与绑定文件含私密凭据，不可随报告发布。受控提交方只证明这些隔离任务。缺证时保留暂停，清理时杀掉作业不计为作业完成。启动最多等待 20 秒，停机预留 15 秒。收到过期修订或来源超时后重新取完整清单，禁止无证补造 Init。
 
 双端各有一次完整矩阵和一次边界运行后，在同一安装上执行 `python -B -m takler_test_suite.recovery.verify "$MATRIX_PY" "$MATRIX_GO" "$BOUNDARY_PY" "$BOUNDARY_GO"`。四个参数是私有的单次运行目录。复核按行重计进程、产物、退出方式和服务代次，并将固定点的任务身份与实际文件比较。
+
+对比 S5、S6 安装时，每版单独保留四个目录。`recovery/runs` 放 RCV-001 至 004，`guard/matrix` 和 `guard/boundaries` 放 RCV-005，`cancellation/cases` 放 EXE-005，`interruptions/cases` 放 RCV-006。各场景均跑 Python/gRPC 和 Go/HTTP。首轮失败和重试分目录保留。`BUILDS` 取两套实际安装的 `package_matrix` 构建记录，`CONTROL` 为对应的 S5 冻结清单。`PREVIOUS` 为预先核对过的两个 S4 命令的 SHA-256 映射，键为 `python` 和 `go`。使用安装版解释器执行下列复核。
+
+```bash
+"$PYTHON" -IB -m takler_test_suite.recovery.package_review \
+    --builds "$BUILDS" --control "$CONTROL" --previous "$PREVIOUS" \
+    --old "$S5"/{recovery,guard,cancellation,interruptions} \
+    --new "$S6"/{recovery,guard,cancellation,interruptions} > "$PRIVATE/review.json"
+```
+
+复核器逐代比对启动入口、实际加载的库、旧客户端拒绝和清理。故障注入脚本使用配套解释器。预期在就绪前拒绝的实例按端口、退出码和拒绝记录复核。分支和尝试身份只在本次运行内关联，跨版本比较占用、外部请求、重试与终态。这里的双版本回归不能代替双向交接。
