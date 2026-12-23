@@ -146,3 +146,30 @@ py="$PWD/.venv/bin/python"
     "$archive/pre" "$archive/wsl" "$archive/release.json" "$archive/recheck" \
     --original-parent "$proof"
 ```
+
+## S6 安装与场景证据复核
+
+从套件根目录执行 `review_release.py`。该入口复核已有场景记录，并启动独立的安装核查进程。需要使用运行时的两个安装环境、同一份套件源码及原安装路径，按 RCV-007 的 S5/S6 组合配置 `SCENARIO_S5_DIR`、`SCENARIO_S6_MEDIA`、`SCENARIO_S6_CHECKOUT` 和 `SCENARIO_GO_CLIENT`、`SCENARIO_GO_PROBE`、`SCENARIO_GO_MONITOR`。`SCENARIO_ORVIX_BIN` 指向实测的本地执行器。核查使用独立信任的服务仓库，执行程序只由当前操作环境选择。
+
+`PRIVATE` 指向私有归档根，包含 `runs/` 及存放独立记录的目录。`INDEX` 指向该批次的私有 JSON 索引。`EXPECTED_INDEX_SHA256` 取自另行保留的交付记录。先用独立摘要核实索引，避免拿到错误批次后再从该批次生成信任依据。
+
+```bash
+umask 077
+py="$S6_DIR/env/bin/python"
+"$py" -IB review_release.py "$PRIVATE" "$INDEX" --sha256 "$EXPECTED_INDEX_SHA256"
+```
+
+| 索引字段 | 格式 1 的内容 |
+| --- | --- |
+| `versions`、`suite` | 服务提交 `commit`、成本候选 `measured`、对照 `rollback`、`go`、`takflow` 与 `suite_base`。`suite` 记录本次复验的套件提交及带有 Git 提交标识的 tar 源码归档 |
+| `targets` | 每个解释器次版本对应 `measured` 候选清单、`S5` 三包退回安装记录及 `S6` 两包交付安装记录 |
+| `inventories` | 各个归档清单的文件记录。每份清单按批次名和相对文件名列出 SHA-256。符号链接记录 `link ` 加原目标文本 |
+| `monitoring`、`handoffs`、`workflows` | QRY-002、QRY-003、WIRE 各自的批次路径，两个独立的 RCV-007 目录，工作流 `forecast` 与等待记录 `waits` 的目录 |
+| `previous`、`recovery` | 旧端命令摘要的文件记录。两轮 `a`、`b` 各有 `old`、`new` 两套目录，含 `recovery`、`guard`、`cancellation` 和 `interruptions` |
+| `wsl` | 两轮分别给出 `pre`、`formal`、命令中的 `original_parent`、冻结文件记录 `inputs` 及原联合复核退出码 `exit` |
+
+文件记录含 `file` 和 `sha256`，文件路径相对于 `PRIVATE`。场景目录相对于 `PRIVATE/runs`。归档只读核查会比对所有文件、已安装程序、真实客户端、动态库与原始运行编号。EXE-004 还核对安装版 takflow、两项原生接口、子命令和服务就绪前实际加载的库。作业收据另含原始绝对路径，逐任务复核需临时还原到原运行位置。性能和短窗仍使用各自的独立复核器。
+
+- 退出 0 表示索引中的这些比较均满足判据。仍需单独查验性能、平台适用性及目标环境条件。
+- 退出 1 同时输出 JSON，表示证据可读取且至少有一轮比较未通过。检查 `recovery` 和 `wsl` 的分轮结果。旧轮询失败继续保留，后一轮不能抵消前一轮。
+- 退出 2 表示输入、构建或独立证据未通过核查。任何异常退出或缺少完整结果都不能作为通过依据。
