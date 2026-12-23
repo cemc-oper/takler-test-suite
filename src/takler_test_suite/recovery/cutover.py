@@ -16,6 +16,7 @@ from .local import process_unit
 from .matrix import child, entry
 from .operator import approve, call, inventory, resolve, resume
 from .receipts import Ticket, publish
+from .transfer import api as service_api
 from .transfer import clone, label, prepare_pair, records, sealed
 
 
@@ -33,12 +34,13 @@ class Switch(Case):
             self.settings["cancel_directory"] = str(self.directory)
         self.competitor_key = None
         self.original = None
-        self.api = None
+        self.api = self.version = None
 
-    def boot(self, api, path, *, new=False):
+    def boot(self, version, path, *, new=False):
+        api = service_api(version)
         s = self.service
         require(s.process is None and not s._listeners(), "Concurrent target")
-        tools = s.installed[label(api)]
+        tools = s.installed[label(version)]
         s.bin = tools["python"].parent
         s.client_bin = (
             tools["cli"] if s.client_kind == "go" else s.bin / "takler-client-py"
@@ -48,9 +50,15 @@ class Switch(Case):
         s.recovery = self.settings if api == 10 else None
         s.expect_recovery = api == 10 and not new
         self.api = api
+        self.version = version
         s.start()
         self.mark(
-            "boot", api=api, generation=s.generation, slot=path.parent.name, new=new
+            "boot",
+            api=api,
+            generation=s.generation,
+            slot=path.parent.name,
+            new=new,
+            **({"release": version} if isinstance(version, str) else {}),
         )
         observed = status(self.evidence, s, f"{self.name}-boot-{s.generation}")
         if not new:
@@ -270,7 +278,7 @@ class Switch(Case):
         s = self.service
         original = self.stop()
         good = original.read_bytes()
-        self.boot(self.api, original)
+        self.boot(self.version, original)
         self.held("before-failure", True)
         child(s, good, "meter", "--meter-name", "step", "--meter-value", "7")
         self.mark("acknowledged", value=7)
@@ -282,14 +290,14 @@ class Switch(Case):
         self.mark("confirmed", value=7, previous=sha256(good).hexdigest())
         self.stop(failure=True)
         blocked = prepare_pair(
-            self, self.api, original, self.name, "blocked", final=False
+            self, self.version, original, self.name, "blocked", final=False
         )
         require(
             "final_save_unknown" in blocked.blockers and job.alive(),
             "Missing final-save block",
         )
         # Keep the failed original and every associated record untouched.
-        self.boot(self.api, clone(original, self.root / "repair"))
+        self.boot(self.version, clone(original, self.root / "repair"))
         after = self.held("recovered-after-failure", True)
         require(
             after[A]["groups"]["runtime"]["meter_values"]["step"] != 7,
@@ -316,7 +324,7 @@ class Switch(Case):
         self.lookup("accepted")
         self.held("accepted-cancel", True)
         source = self.stop()
-        before = prepare_pair(self, 10, source, "H13", "blocked")
+        before = prepare_pair(self, self.version, source, self.name, "blocked")
         require(
             "cancel_pending" in before.blockers and job.alive(),
             "Unfinished cancellation accepted",
@@ -324,7 +332,7 @@ class Switch(Case):
         requests = list(self.directory.glob("*.request"))
         (request,) = requests
         identity = request.stat()
-        self.boot(10, clone(source, self.root / "pending"))
+        self.boot(self.version, clone(source, self.root / "pending"))
         require(
             unit.request() == notice and self.lookup("accepted")["verified"] is False,
             "Resent or settled early",
@@ -347,7 +355,14 @@ class Switch(Case):
         resume(self.service, held=True)
         self.mark("terminated", operation=self.operation, unit=job.unit)
 
-    def transfer(self, path, verdict, api, name):
+    def transfer(self, path, verdict, version, name):
+        api = service_api(version)
+        if isinstance(version, str):
+            require(
+                verdict.source_release == self.version
+                and verdict.target_release == version,
+                "Wrong releases for transfer",
+            )
         require(
             verdict.target_api == api
             and verdict.status
@@ -365,7 +380,7 @@ class Switch(Case):
             sha256(selected.read_bytes()).hexdigest() == verdict.sha256,
             "Changed selected file",
         )
-        summary = self.boot(api, target)
+        summary = self.boot(version, target)
         require(
             summary["source"] == verdict.selected
             and summary["in_flight_count"] == verdict.in_flight,
@@ -389,7 +404,7 @@ class Switch(Case):
         returning = clone(stopped, self.root / "return")
         if self.api == 9:
             records(ops, returning)
-        verdict = prepare_pair(self, self.api, returning, "reverse", "eligible")
+        verdict = prepare_pair(self, self.version, returning, "reverse", "eligible")
         self.transfer(returning, verdict, self.trial.source, "reversed")
         self.release()
         nodes = self.view("reverse")
@@ -419,7 +434,7 @@ class Switch(Case):
                 q.variant,
                 selected=early if q.missing else raw,
             )
-            tag = "H14" if q.cancel else "repaired" if q.failure else q.name
+            tag = q.continuation if q.cancel else "repaired" if q.failure else q.name
             verdict = prepare_pair(
                 self,
                 q.source,
@@ -529,7 +544,7 @@ def run(evidence, service):
             require(set(jobs.intervals) == rivals, "Unexpected competitor")
             results[trial.name] = trial.expected
             if trial.cancel:
-                results["H14"] = "eligible"
+                results[trial.continuation] = "eligible"
             evidence.write_json("matrix.json", results)
             evidence.record(
                 "handoff",

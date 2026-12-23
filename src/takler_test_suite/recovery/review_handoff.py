@@ -13,7 +13,7 @@ from ..harness.runtime import require
 from .inputs import OTHER
 from .delivery import intervals
 from .receipts import digest
-from .transfer import PEER, cases, label, sealed
+from .transfer import PEER, api, cases, label, package_cases, sealed
 from .compatibility import verify_builds
 
 
@@ -71,7 +71,30 @@ def history(folder, entry):
     return fact
 
 
-def verify_gates(folder, records, releases):
+def verify_direction(result, releases, origin, reverse):
+    if origin is None:
+        require(
+            result["target_build"] == digest(releases[label(result["target_api"])])
+            and PEER.get(result["source_api"]) == result["target_api"]
+            and result["source_api"] in (9, 10),
+            "Unbound decision",
+        )
+        return
+    source = PEER[origin] if reverse else origin
+    target = PEER[source]
+    require(
+        result["source_api"] == result["target_api"] == 10
+        and result["source_release"] == source
+        and result["target_release"] == target
+        and result["source_build"]
+        == releases[label(source)]["files"]["manifest"]["sha256"]
+        and result["target_build"]
+        == releases[label(target)]["files"]["manifest"]["sha256"],
+        "Unbound release decision",
+    )
+
+
+def verify_gates(folder, records, releases, *, origin=None):
     pending = []
     inspected = []
     for point in records:
@@ -97,8 +120,6 @@ def verify_gates(folder, records, releases):
             and last["expected"] == result["revision"]
             and first["files"] == last["files"] == sealed(path)
             and result["sha256"] == last["files"][selection]
-            and result["target_build"] == digest(releases[label(result["target_api"])])
-            and PEER.get(result["source_api"]) == result["target_api"]
             and all(r["anchors"] == last["anchors"] for r in pending)
             and all(r["final"] == last["final"] for r in pending)
             and first["boot_ns"] < last["boot_ns"] < point["boot_ns"],
@@ -111,6 +132,9 @@ def verify_gates(folder, records, releases):
                 "Unprotected originals",
             )
         for entry in pending:
+            verify_direction(
+                entry["result"], releases, origin, point["name"] == "reverse"
+            )
             history(folder, entry)
         if allowed:
             _, file_change, history_change, fresh, _ = pending
@@ -164,7 +188,7 @@ def process(folder, records, trial, rivals):
         "Job or terminal evidence mismatch",
     )
     reports = rows(path / "reports.jsonl")
-    terminal = not (trial.cancel or trial.missing and trial.target == 10)
+    terminal = not (trial.cancel or trial.missing and api(trial.target) == 10)
     require(
         [r["name"] for r in reports] == (["init", "complete"] if terminal else ["init"])
         and all(
@@ -230,10 +254,19 @@ def process(folder, records, trial, rivals):
     )
 
 
-def verify_boot(life, releases, report, generation, api, failure, last):
+def binary(build, name, packaged):
+    if packaged:
+        key = {"client_entry": "takler-client-py", "server_entry": "takler-server"}.get(
+            name, name
+        )
+        return build["files"][key]
+    return build["binaries"][name]
+
+
+def verify_boot(life, releases, report, generation, version, failure, last):
     start = report["server_history"][generation - 1]
     end = report["cleanup_history"][generation - 1]
-    build = releases[label(api)]
+    build = releases[label(version)]
     require(
         last
         < life["start"]["boot_ns"]
@@ -244,7 +277,8 @@ def verify_boot(life, releases, report, generation, api, failure, last):
         and start["port"] == life["ports"][-1]
         and start["transport"] == report["transport"]
         and life["pid"] == start["pid"] == end["pid"]
-        and life["program"] == build["binaries"]["server_entry"]["path"]
+        and life["program"]
+        == binary(build, "server_entry", isinstance(version, str))["path"]
         and life["native_sha256"] == build["native"]
         and life["returncode"] == end["returncode"] == int(failure)
         and all(
@@ -301,7 +335,7 @@ def verify_restore(folder, checked, status, port):
 def action(records, gates, trial):
     expected = [trial.name]
     if trial.cancel:
-        expected.append("H14")
+        expected.append(trial.continuation)
     if trial.failure:
         expected.append("repaired")
     blocked = trial.missing and trial.target == 9
@@ -310,7 +344,7 @@ def action(records, gates, trial):
     require([g["name"] for g in gates] == expected, "Unexpected decision sequence")
     first = gates[0]["result"]
     require(
-        first["source_api"] == trial.source
+        first["source_api"] == api(trial.source)
         and first["status"] == trial.expected
         and first["selected"] == ("primary" if trial.variant == "primary" else "backup")
         and first["in_flight"] == int(not trial.missing),
@@ -348,7 +382,7 @@ def action(records, gates, trial):
             )
         if result["status"] == "blocked":
             require(
-                boot["api"] == trial.source
+                boot["api"] == api(trial.source)
                 and boot["slot"] in {"retained", "pending", "repair"},
                 "Refused target was launched",
             )
@@ -397,11 +431,12 @@ def action(records, gates, trial):
     return transfers
 
 
-def review(run):
+def review(run, *, checkout=None):
     report = read(run / "report.json")
-    trials = cases()
+    packaged = checkout is not None
+    trials = package_cases() if packaged else cases()
     expected = {t.name: t.expected for t in trials}
-    expected["H14"] = "eligible"
+    expected.update({t.continuation: "eligible" for t in trials if t.cancel})
     require(
         report["result"] == "passed"
         and report["case_id"] == "RCV-007"
@@ -413,7 +448,12 @@ def review(run):
         "Incomplete transfer batch",
     )
     builds = read(run / "releases.json")
-    verify_builds(builds)
+    if packaged:
+        from .package_handoff import verify_pair
+
+        verify_pair(builds, checkout)
+    else:
+        verify_builds(builds)
     journal = read(run / "process-intervals.json")
     rivals = journal["intervals"]
     observed, _ = intervals(run, "RCV-007", journal, 12, 0)
@@ -422,7 +462,13 @@ def review(run):
     )
     generation = 1
     last = verify_boot(
-        read(run / "service-1-lifecycle.json"), builds, report, 1, 10, False, 0
+        read(run / "service-1-lifecycle.json"),
+        builds,
+        report,
+        1,
+        "S6" if packaged else 10,
+        False,
+        0,
     )
     for trial in trials:
         folder = run / trial.name
@@ -438,7 +484,7 @@ def review(run):
         )
         receiver = read(folder / "receiver.json")
         client = "cli" if report["client"] == "go" else "client_entry"
-        sender = builds[label(trial.source)]["binaries"][client]
+        sender = binary(builds[label(trial.source)], client, packaged)
         require(
             receiver["address"]
             == [
@@ -450,7 +496,9 @@ def review(run):
             and receiver["old"] == receiver["cli"] == sender["path"],
             "Changed original child endpoint or executable",
         )
-        gates = verify_gates(folder, records, builds)
+        gates = verify_gates(
+            folder, records, builds, origin=trial.source if packaged else None
+        )
         require(
             len({g["result"]["scope"] for g in gates}) == 1, "Changed submission scope"
         )
@@ -477,7 +525,7 @@ def review(run):
             if previous is None:
                 require(
                     b["new"]
-                    and b["api"] == trial.source
+                    and b["api"] == api(trial.source)
                     and status["status"] == "running",
                     "Unplanned fresh service",
                 )
@@ -493,8 +541,15 @@ def review(run):
                 )
                 verify_restore(folder, checked, status, life["ports"][0])
             previous = s
+            version = b["api"]
+            if packaged:
+                version = trial.target if b["slot"] == "target" else trial.source
+                require(
+                    b["release"] == version and b["api"] == api(version),
+                    "Wrong release booted",
+                )
             last = verify_boot(
-                life, builds, report, generation, b["api"], s["failure"], last
+                life, builds, report, generation, version, s["failure"], last
             )
             require(
                 life["ready"]["boot_ns"] <= b["boot_ns"] < last <= s["boot_ns"],
@@ -517,7 +572,17 @@ def review(run):
                 run=run.name,
                 client=report["client"],
                 transport=report["transport"],
-                case="H14" if trial.cancel and gate["name"] != "H13" else trial.name,
+                case=trial.continuation
+                if trial.cancel and gate["name"] != trial.name
+                else trial.name,
+                **(
+                    {
+                        k: info[k]
+                        for k in ("source_release", "target_release", "source_build")
+                    }
+                    if packaged
+                    else {}
+                ),
                 check=gate["name"],
                 source=info["source_api"],
                 target=info["target_api"],
@@ -545,10 +610,15 @@ def review(run):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--s6-checkout", type=Path, help="Trusted service checkout for the S5/S6 matrix"
+    )
     parser.add_argument("output", type=Path)
     parser.add_argument("runs", nargs=2, type=Path)
     args = parser.parse_args()
-    data = [row for path in args.runs for row in review(path)]
+    data = [
+        row for path in args.runs for row in review(path, checkout=args.s6_checkout)
+    ]
     require(
         {(x["client"], x["transport"]) for x in data}
         == {("python", "grpc"), ("go", "http")}

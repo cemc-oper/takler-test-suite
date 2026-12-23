@@ -15,7 +15,7 @@ from .compatibility import versions, identify
 from .inputs import install
 from .receipts import digest, publish
 
-PEER = {9: 10, 10: 9}
+PEER = {9: 10, 10: 9, "S5": "S6", "S6": "S5"}
 RECORDS = ("state.check.ops", "state.check.ops.pending")
 FILES = ("state.check", "state.check.b", *RECORDS)
 
@@ -23,7 +23,7 @@ FILES = ("state.check", "state.check.b", *RECORDS)
 @dataclass(frozen=True)
 class Trial:
     name: str
-    source: int
+    source: int | str
     variant: str
     missing: bool = False
     failure: bool = False
@@ -34,11 +34,15 @@ class Trial:
         return PEER[self.source]
 
     @property
+    def continuation(self):
+        return "H14" if self.name == "H13" else self.name + "-settled"
+
+    @property
     def expected(self):
         if self.cancel or self.failure:
             return "blocked"
         if self.missing:
-            return "protected_only" if self.target == 10 else "blocked"
+            return "protected_only" if api(self.target) == 10 else "blocked"
         return "eligible"
 
 
@@ -63,6 +67,24 @@ def cases():
     return matrix
 
 
+def package_cases():
+    return [
+        Trial(
+            f"P{offset + i:02d}",
+            source,
+            variant,
+            missing=i == 4,
+            failure=i == 5,
+            cancel=i == 6,
+        )
+        for source, offset in (("S5", 0), ("S6", 6))
+        for i, variant in enumerate(
+            ("primary", "only_backup", "bad_primary", "primary", "primary", "primary"),
+            1,
+        )
+    ]
+
+
 def prepare(evidence, service):
     from ..harness.security import secure
 
@@ -83,6 +105,26 @@ def prepare(evidence, service):
         raise EnvironmentBlocked(
             "Unset SCENARIO_CANCEL and SCENARIO_RECOVERY before RCV-007"
         )
+    selection = os.environ.get("SCENARIO_HANDOFF", "all")
+    if selection == "S6" or selection.startswith("P"):
+        from .package_handoff import installations, identify_pair
+
+        trials = [r for r in package_cases() if selection in ("S6", r.name)]
+        if not trials:
+            raise EnvironmentBlocked("Expected S6 or P01 through P12")
+        tools = installations()
+        pair = identify_pair(tools)
+    else:
+        tools, pair, trials = historical(selection)
+    service.handoffs = trials
+    service.pair = pair
+    service.installed = tools
+    secure(evidence, service)
+    evidence.write_json("releases.json", pair)
+    evidence.write_json("trials.json", [asdict(t) for t in trials])
+
+
+def historical(selection):
     old = Path(os.environ.get("SCENARIO_S4_DIR", ""))
     if not old.is_absolute():
         raise EnvironmentBlocked("Set SCENARIO_S4_DIR to the installed S4 pair")
@@ -98,17 +140,12 @@ def prepare(evidence, service):
         ):
             if not program.is_file() or not os.access(program, os.X_OK):
                 raise EnvironmentBlocked(f"Missing installed program {program.name}")
-    selection = os.environ.get("SCENARIO_HANDOFF", "all")
     if selection == "H14":
         selection = "H13"
-    service.handoffs = [row for row in cases() if selection in (row.name, "all")]
-    if not service.handoffs:
+    trials = [row for row in cases() if selection in (row.name, "all")]
+    if not trials:
         raise EnvironmentBlocked("Expected H01 through H16")
-    service.pair = identify(tools)
-    service.installed = tools
-    secure(evidence, service)
-    evidence.write_json("releases.json", service.pair)
-    evidence.write_json("trials.json", [asdict(t) for t in service.handoffs])
+    return tools, identify(tools), trials
 
 
 def sealed(directory):
@@ -133,9 +170,14 @@ def clone(source, folder, variant="primary", *, selected=None):
     return dest
 
 
-def label(api):
-    require(api in (9, 10), "Unknown version")
-    return "new" if api == 10 else "old"
+def api(version):
+    require(version in PEER, "Unknown version")
+    return 9 if version == 9 else 10
+
+
+def label(version):
+    require(version in PEER, "Unknown version")
+    return "new" if version in (10, "S6") else "old"
 
 
 def inspect(case, path, source, *, final=True, revision=None):
@@ -144,7 +186,15 @@ def inspect(case, path, source, *, final=True, revision=None):
         service.process is None and not service._listeners(),
         "Still serving at inspection",
     )
-    run = service.pair[label(PEER[source])]
+    if isinstance(source, str):
+        from .package_handoff import pins
+
+        versions = pins(service, label(source), label(PEER[source]))
+    else:
+        run = service.pair[label(PEER[source])]
+        versions = dict(
+            source_api=source, target_api=PEER[source], target_build=digest(run)
+        )
     before = sealed(path.parent)
     history = case.journal.path.read_bytes()
     receipt_digest = sha256(history).hexdigest()
@@ -165,9 +215,7 @@ def inspect(case, path, source, *, final=True, revision=None):
     verdict = check(
         path,
         RecoverySettings(**case.settings),
-        source_api=source,
-        target_api=PEER[source],
-        target_build=digest(run),
+        **versions,
         source_stopped=True,
         final_saved=final,
         expected=revision,
@@ -229,7 +277,13 @@ def prepare_pair(case, source, path, name, expected, *, final=True):
         )
         a = inspect(case, copied, source)
         require(a.status == expected, "Changed classification after refreshing facts")
-    require(identify(service.installed) == service.pair, "Target pairing changed")
+    if isinstance(source, str):
+        from .package_handoff import identify_pair
+
+        observed = identify_pair(service.installed)
+    else:
+        observed = identify(service.installed)
+    require(observed == service.pair, "Target pairing changed")
     original_result = inspect(case, path, source, final=final, revision=a.revision)
     require(
         a == original_result and original == sealed(path.parent),

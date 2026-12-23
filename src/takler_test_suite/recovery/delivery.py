@@ -156,7 +156,15 @@ def intervals(folder, case, journal, count, capacity):
     return result, pairs
 
 
-def selection(root, name):
+def selection(root, name, *, original_parent=None):
+    # Only the recorded argv may point to the previous storage location.
+    recorded = root
+    if original_parent is not None:
+        require(
+            original_parent.is_absolute() and ".." not in original_parent.parts,
+            "Expected an absolute original batch parent",
+        )
+        recorded = original_parent / root.name
     expected = tomllib.loads((ROOT / "selections" / (name + ".toml")).read_text())
     groups = expected["groups"]
     plan = [
@@ -198,7 +206,7 @@ def selection(root, name):
             "-B",
             str(ROOT / "run.py"),
             "--runs-dir",
-            str(path.parent),
+            str(recorded / a["group"]),
             "run",
             a["case_id"],
             "--profile",
@@ -266,12 +274,14 @@ def lifetimes(path, report, release, codes):
     return spans
 
 
-def audit(precheck, delivery, release):
+def audit(precheck, delivery, release, *, original_parent=None):
     all_runs, transitions = [], []
     seen = set()
     end = 0
     for name, root in ((PRECHECK, precheck), (DELIVERY, delivery)):
-        for folder, row in selection(root.resolve(), name):
+        for folder, row in selection(
+            root.resolve(), name, original_parent=original_parent
+        ):
             run = folder.name
             case = row["case_id"]
             report = read(folder, "report")
@@ -387,6 +397,11 @@ def main():
     review.add_argument("delivery", type=Path)
     review.add_argument("release", type=Path)
     review.add_argument("output", type=Path)
+    review.add_argument(
+        "--original-parent",
+        type=Path,
+        help="Original absolute parent of both batches when reviewing moved archives",
+    )
     args = parser.parse_args()
     os.umask(0o077)
     if args.command == "freeze":
@@ -396,7 +411,9 @@ def main():
         return 0
     release = json.loads(args.release.read_bytes())
     require(release == candidate(), "Changed release or selection")
-    runs, pairs = audit(args.precheck, args.delivery, release)
+    runs, pairs = audit(
+        args.precheck, args.delivery, release, original_parent=args.original_parent
+    )
     args.output.mkdir()
     for key, rows in (("runs", runs), ("handoffs", pairs)):
         with (args.output / (key + ".csv")).open("x", newline="") as f:

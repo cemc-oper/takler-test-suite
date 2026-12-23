@@ -140,8 +140,7 @@ def test_frozen_release_protects_the_original_and_fails_closed(monkeypatch, tmp_
     assert not (tmp_path / "export").exists()
 
 
-@pytest.mark.parametrize("problem", ["duplicate", "changed", "moved", "extra", "truth"])
-def test_review_does_not_mix_rows_or_reinterpret_the_plan(tmp_path, problem):
+def make_precheck(tmp_path):
     import tomllib
 
     spec = tomllib.loads(
@@ -194,6 +193,35 @@ def test_review_does_not_mix_rows_or_reinterpret_the_plan(tmp_path, problem):
     filename = tmp_path / "summary.json"
     filename.write_text(json.dumps(summary))
     assert len(check.selection(tmp_path, check.PRECHECK)) == 7
+    return summary
+
+
+def test_archived_selection_keeps_the_original_commands(tmp_path):
+    active = tmp_path / "active" / "pre"
+    active.mkdir(parents=True)
+    summary = make_precheck(active)
+    archived = tmp_path / "archive" / "pre"
+    archived.parent.mkdir()
+    active.rename(archived)
+    parent = active.parent
+    parent.rmdir()
+    restored = check.selection(archived, check.PRECHECK, original_parent=parent)
+    assert len(restored) == 7 and all(p.is_relative_to(archived) for p, _ in restored)
+    for wrong in (None, Path("active"), parent / "..", parent / "other"):
+        with pytest.raises(RunError):
+            check.selection(archived, check.PRECHECK, original_parent=wrong)
+    last = summary["results"][-1]
+    last["argv"][4] = str(parent / "another" / last["group"])
+    (archived / "summary.json").write_text(json.dumps(summary))
+    with pytest.raises(RunError, match="Wrong run directory"):
+        check.selection(archived, check.PRECHECK, original_parent=parent)
+
+
+@pytest.mark.parametrize("problem", ["duplicate", "changed", "moved", "extra", "truth"])
+def test_review_does_not_mix_rows_or_reinterpret_the_plan(tmp_path, problem):
+    summary = make_precheck(tmp_path)
+    rows = summary["results"]
+    filename = tmp_path / "summary.json"
     if problem == "duplicate":
         rows[0] = rows[1]
     elif problem == "changed":
@@ -201,7 +229,7 @@ def test_review_does_not_mix_rows_or_reinterpret_the_plan(tmp_path, problem):
     elif problem == "moved":
         rows[-1]["run_id"] = "../other"
     elif problem == "extra":
-        (root / "unselected").mkdir()
+        (tmp_path / rows[-1]["group"] / "unselected").mkdir()
     else:
         rows[-1].update(result="failed", exit_code=1)
     filename.write_text(json.dumps(summary))
